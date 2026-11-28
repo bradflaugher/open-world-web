@@ -58,6 +58,7 @@ try {
 
 let started = false;
 let toastTimer = 0;
+let audioGestureHintShown = false;
 let cutsceneItem = null;
 let cutsceneT = 0;
 let cutsceneOpenedAt = 0;
@@ -164,9 +165,23 @@ function updateTitleButtons() {
   $('btn-new-world').hidden = !hasSave;
 }
 
-function openGame() {
+function unlockAudioFromGesture() {
+  if (sound.enabled && (!sound.ctx || sound.ctx.state !== 'running')) {
+    sound.unlock();
+  }
+}
+
+window.addEventListener('pointerdown', unlockAudioFromGesture, { capture: true, passive: true });
+window.addEventListener('keydown', unlockAudioFromGesture, { capture: true, passive: true });
+
+function openGame({ fromGesture = true } = {}) {
   started = true;
-  sound.unlock();
+  if (fromGesture) {
+    sound.unlock();
+  } else if (sound.enabled && (!sound.ctx || sound.ctx.state !== 'running') && !audioGestureHintShown) {
+    audioGestureHintShown = true;
+    showToast('Tap or press a key for sound', 3200);
+  }
   titleEl.hidden = true;
   hud.hidden = false;
   controls.hidden = false;
@@ -511,9 +526,6 @@ canvas.addEventListener('pointerup', releaseStick);
 canvas.addEventListener('pointercancel', releaseStick);
 
 function handleGamepad(gp) {
-  if (gp.anyPressed) {
-    sound.unlock();
-  }
   if (gp.active && (stick || !stickEl.hidden)) {
     clearTouchStick();
   }
@@ -528,7 +540,7 @@ function handleGamepad(gp) {
   }
   if (!started) {
     if (jp.act || jp.start) {
-      openGame();
+      openGame({ fromGesture: false });
       return true;
     }
     if (jp.palette) {

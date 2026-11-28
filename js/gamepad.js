@@ -73,11 +73,13 @@ export class GamepadInput {
   constructor(getGamepads = defaultGetGamepads) {
     this._getGamepads = getGamepads;
     this._prevByIndex = new Map();
+    this._needsBaseline = false;
     this.active = false;
   }
 
   reset() {
     this._prevByIndex.clear();
+    this._needsBaseline = true;
     this.active = false;
   }
 
@@ -88,6 +90,9 @@ export class GamepadInput {
     } catch {
       rawPads = [];
     }
+
+    const baselining = this._needsBaseline;
+    this._needsBaseline = false;
 
     const connectedIndices = new Set();
     let connected = false;
@@ -110,7 +115,7 @@ export class GamepadInput {
 
     for (let slot = 0; slot < rawPads.length; slot++) {
       const pad = rawPads[slot];
-      if (!pad || pad.connected === false) continue;
+      if (!pad || pad.connected === false || pad.mapping !== 'standard') continue;
       connected = true;
 
       const idx = typeof pad.index === 'number' ? pad.index : slot;
@@ -124,7 +129,7 @@ export class GamepadInput {
         const down = isButtonPressed(pad.buttons, b);
         curr[b] = down;
         if (down) active = true;
-        if (down && !prev[b]) {
+        if (down && !prev[b] && !baselining) {
           rising[b] = true;
           anyPressed = true;
         }

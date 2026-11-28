@@ -11,13 +11,13 @@ import {
 import { Game } from '../js/game.js';
 import { ITEM } from '../js/world.js';
 
-function makePad({ index = 0, connected = true, axes = [0, 0, 0, 0], pressed = [], values = {} } = {}) {
+function makePad({ index = 0, connected = true, mapping = 'standard', axes = [0, 0, 0, 0], pressed = [], values = {} } = {}) {
   const buttons = Array.from({ length: 16 }, (_, i) => {
     const isDown = pressed.includes(i);
     const value = Object.prototype.hasOwnProperty.call(values, i) ? values[i] : (isDown ? 1 : 0);
     return { pressed: isDown || value >= 0.5, value };
   });
-  return { index, connected, mapping: 'standard', axes, buttons };
+  return { index, connected, mapping, axes, buttons };
 }
 
 test('readLeftStick applies deadzone, 360-degree clamping, and rim sprint threshold', () => {
@@ -187,6 +187,55 @@ test('GamepadInput handles null slots, disconnects, and reset cleanly', () => {
   assert.equal(gp.active, true);
   gp.reset();
   assert.equal(gp.active, false);
+});
+
+test('GamepadInput ignores pads without standard mapping', () => {
+  const nonStandard = makePad({ index: 0, mapping: '', axes: [1, 0], pressed: [GP_BUTTON.A, GP_BUTTON.START] });
+  const gp = new GamepadInput(() => [nonStandard]);
+
+  const snap = gp.poll();
+  assert.equal(snap.connected, false);
+  assert.equal(snap.active, false);
+  assert.equal(snap.anyPressed, false);
+  assert.equal(snap.mx, 0);
+  assert.equal(snap.my, 0);
+  assert.equal(snap.actHeld, false);
+  assert.equal(snap.justPressed.act, false);
+  assert.equal(snap.justPressed.start, false);
+});
+
+test('GamepadInput baselines held buttons after reset without firing false rising edges', () => {
+  let pads = [makePad({ index: 0, pressed: [GP_BUTTON.A, GP_BUTTON.START] })];
+  const gp = new GamepadInput(() => pads);
+
+  // Initial press triggers rising edges
+  let snap = gp.poll();
+  assert.equal(snap.justPressed.act, true);
+  assert.equal(snap.justPressed.start, true);
+
+  // Blur / background reset while buttons remain physically held
+  gp.reset();
+  assert.equal(gp.active, false);
+
+  // First poll after reset records held buttons as baseline without firing rising edges
+  snap = gp.poll();
+  assert.equal(snap.connected, true);
+  assert.equal(snap.anyPressed, false);
+  assert.equal(snap.justPressed.act, false);
+  assert.equal(snap.justPressed.start, false);
+
+  // Subsequent frame while still held also does not fire rising edges
+  snap = gp.poll();
+  assert.equal(snap.justPressed.act, false);
+  assert.equal(snap.justPressed.start, false);
+
+  // Releasing and pressing again fires a fresh rising edge
+  pads = [makePad({ index: 0 })];
+  gp.poll();
+  pads = [makePad({ index: 0, pressed: [GP_BUTTON.A] })];
+  snap = gp.poll();
+  assert.equal(snap.justPressed.act, true);
+  assert.equal(snap.anyPressed, true);
 });
 
 test('Game.cycleItem supports cycling forward (RB/B) and backward (LB/X)', () => {
