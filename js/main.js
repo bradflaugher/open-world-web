@@ -1,6 +1,6 @@
 // Main entry point for Open World (web port).
 // Wires responsive canvas, kid-friendly touch joystick + tap-to-walk,
-// keyboard controls, smart context action button, HUD, Map, and localStorage.
+// keyboard & Web Gamepad controls, smart context action button, HUD, Map, and localStorage.
 
 import { Game } from './game.js';
 import { Renderer } from './renderer.js';
@@ -8,6 +8,7 @@ import { SoundEngine } from './audio.js';
 import { ITEM } from './world.js';
 import { createPixelIcon } from './hud-icons.js';
 import { ABILITY_CUTSCENES, renderCutsceneFrame } from './cutscene.js';
+import { GamepadInput } from './gamepad.js';
 
 const SAVE_KEY = 'open_world_web_v1';
 const SOUND_KEY = 'open_world_web_sound';
@@ -47,6 +48,7 @@ const existingSave = loadSave();
 const game = new Game(existingSave);
 const renderer = new Renderer(canvas);
 const sound = new SoundEngine();
+const gamepad = new GamepadInput();
 
 try {
   if (localStorage.getItem(SOUND_KEY) === 'false') sound.setEnabled(false);
@@ -244,11 +246,14 @@ $('btn-cutscene-close').addEventListener('click', () => closeCutscene(true));
 cutsceneModal.addEventListener('click', (e) => {
   if (e.target === cutsceneModal) closeCutscene(false);
 });
-$('btn-palette').addEventListener('click', () => {
+function togglePalette() {
   game.palette = game.palette === 'dmg' ? 'color' : 'dmg';
   saveGame(game);
   updateHud();
-});
+  if (!mapModal.hidden) renderer.renderMap(mapCanvas, game);
+}
+
+$('btn-palette').addEventListener('click', togglePalette);
 $('btn-sound').addEventListener('click', () => {
   sound.setEnabled(!sound.enabled);
   try {
@@ -389,8 +394,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (k === 'p') {
-    game.palette = game.palette === 'dmg' ? 'color' : 'dmg';
-    saveGame(game);
+    togglePalette();
     return;
   }
   if (k === 'f') {
@@ -424,17 +428,15 @@ window.addEventListener('keyup', (e) => {
 window.addEventListener('blur', () => {
   keys.clear();
   actPointerHeld = false;
-  stick = null;
-  stickEl.hidden = true;
-  stickKnob.style.transform = '';
+  gamepad.reset();
+  clearTouchStick();
 });
 
 function pauseForBackground() {
   keys.clear();
   actPointerHeld = false;
-  stick = null;
-  stickEl.hidden = true;
-  stickKnob.style.transform = '';
+  gamepad.reset();
+  clearTouchStick();
   sound.suspend();
 }
 
@@ -454,6 +456,12 @@ window.addEventListener('pageshow', () => {
 // Touch / pointer floating joystick & tap-to-walk on the canvas
 let stick = null; // { id, x0, y0, mx, my, moved }
 
+function clearTouchStick() {
+  stick = null;
+  stickEl.hidden = true;
+  stickKnob.style.transform = '';
+}
+
 canvas.addEventListener('pointerdown', (e) => {
   if (!started || !mapModal.hidden || !cutsceneModal.hidden || e.button > 0) return;
   sound.unlock();
@@ -463,6 +471,10 @@ canvas.addEventListener('pointerdown', (e) => {
 
 canvas.addEventListener('pointermove', (e) => {
   if (!stick || e.pointerId !== stick.id) return;
+  if (gamepad.active) {
+    clearTouchStick();
+    return;
+  }
   const dx = e.clientX - stick.x0;
   const dy = e.clientY - stick.y0;
   const dist = Math.hypot(dx, dy);
@@ -486,9 +498,7 @@ canvas.addEventListener('pointermove', (e) => {
 function releaseStick(e) {
   if (!stick || e.pointerId !== stick.id) return;
   const wasDrag = stick.moved;
-  stick = null;
-  stickEl.hidden = true;
-  stickKnob.style.transform = '';
+  clearTouchStick();
   if (!wasDrag && started && mapModal.hidden && cutsceneModal.hidden) {
     // Tap-to-walk: walk right to the tapped tile!
     const rect = canvas.getBoundingClientRect();
@@ -500,7 +510,72 @@ function releaseStick(e) {
 canvas.addEventListener('pointerup', releaseStick);
 canvas.addEventListener('pointercancel', releaseStick);
 
-function readInput() {
+function handleGamepad(gp) {
+  if (gp.anyPressed) {
+    sound.unlock();
+  }
+  if (gp.active && (stick || !stickEl.hidden)) {
+    clearTouchStick();
+  }
+
+  const jp = gp.justPressed;
+  if (!cutsceneModal.hidden) {
+    if (jp.act || jp.cancel) {
+      closeCutscene(false);
+      return true;
+    }
+    return false;
+  }
+  if (!started) {
+    if (jp.act || jp.start) {
+      openGame();
+      return true;
+    }
+    if (jp.palette) {
+      togglePalette();
+    }
+    return false;
+  }
+  if (!mapModal.hidden) {
+    if (jp.act || jp.cancel || jp.map) {
+      toggleMap(false);
+      return true;
+    }
+    if (jp.start) {
+      saveGame(game);
+      openTitle();
+      return true;
+    }
+    if (jp.palette) {
+      togglePalette();
+    }
+    return false;
+  }
+
+  if (jp.start) {
+    saveGame(game);
+    openTitle();
+    return true;
+  }
+  if (jp.map) {
+    toggleMap();
+    return true;
+  }
+  if (jp.palette) {
+    togglePalette();
+  }
+  if (jp.prevItem) {
+    game.cycleItem(-1);
+  } else if (jp.nextItem) {
+    game.cycleItem(1);
+  }
+  if (jp.act) {
+    game.performAction();
+  }
+  return false;
+}
+
+function readInput(gp) {
   let mx = 0;
   let my = 0;
   let run = keys.has('shift') || keys.has('x') || keys.has('b');
@@ -514,12 +589,16 @@ function readInput() {
     const len = Math.hypot(mx, my);
     mx /= len;
     my /= len;
+  } else if (gp && (gp.mx !== 0 || gp.my !== 0)) {
+    mx = gp.mx;
+    my = gp.my;
+    if (gp.run) run = true;
   } else if (stick && stick.moved) {
     mx = stick.mx;
     my = stick.my;
     if (Math.hypot(mx, my) > 0.82) run = true;
   }
-  const actHeld = actPointerHeld || keys.has(' ') || keys.has('z') || keys.has('enter');
+  const actHeld = actPointerHeld || keys.has(' ') || keys.has('z') || keys.has('enter') || Boolean(gp?.actHeld);
   return { mx, my, run, actHeld };
 }
 
@@ -543,9 +622,12 @@ function frame(now) {
   const dt = Math.min(0.05, (now - lastTs) / 1000);
   lastTs = now;
 
+  const gp = gamepad.poll();
+  const modalChanged = handleGamepad(gp);
+
   const playing = started && mapModal.hidden && cutsceneModal.hidden;
   if (playing) {
-    game.update(dt, readInput());
+    game.update(dt, modalChanged ? { mx: 0, my: 0, run: false, actHeld: false } : readInput(gp));
     sound.update(dt, game.currentBiome(), game.litBeaconCount);
   } else {
     game.time += dt;
@@ -594,4 +676,4 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // Expose hooks for automated playtesting
-window.__ow = { game, renderer, sound, openGame, toggleMap, showCutscene, closeCutscene };
+window.__ow = { game, renderer, sound, gamepad, openGame, toggleMap, showCutscene, closeCutscene };

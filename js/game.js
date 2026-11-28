@@ -231,11 +231,12 @@ export class Game {
     return (this.world.flagsAt(Math.floor(this.player.x), Math.floor(this.player.y)) & MTF.HIDE) !== 0;
   }
 
-  cycleItem() {
+  cycleItem(dir = 1) {
     const owned = [0, 1, 2].filter((i) => this.items[i]);
     if (owned.length <= 1) return this.selectedItem;
     const idx = owned.indexOf(this.selectedItem);
-    this.selectedItem = owned[(idx + 1) % owned.length];
+    const step = dir < 0 ? -1 : 1;
+    this.selectedItem = owned[(idx + step + owned.length) % owned.length];
     this.emit('item-switch', { item: this.selectedItem });
     return this.selectedItem;
   }
