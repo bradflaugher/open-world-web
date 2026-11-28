@@ -238,6 +238,32 @@ test('GamepadInput baselines held buttons after reset without firing false risin
   assert.equal(snap.anyPressed, true);
 });
 
+test('GamepadInput.consumeActUntilRelease suppresses held A until released', () => {
+  let pads = [makePad({ index: 0, pressed: [GP_BUTTON.A] })];
+  const gp = new GamepadInput(() => pads);
+
+  // A pressed to confirm a modal -> caller consumes A until release
+  let snap = gp.poll();
+  assert.equal(snap.justPressed.act, true);
+  gp.consumeActUntilRelease();
+
+  // While A remains held on subsequent frames, actHeld stays false
+  snap = gp.poll();
+  assert.equal(snap.actHeld, false);
+  assert.equal(snap.justPressed.act, false);
+
+  // Release A -> clears suppression
+  pads = [makePad({ index: 0 })];
+  snap = gp.poll();
+  assert.equal(snap.actHeld, false);
+
+  // Next press of A works normally
+  pads = [makePad({ index: 0, pressed: [GP_BUTTON.A] })];
+  snap = gp.poll();
+  assert.equal(snap.actHeld, true);
+  assert.equal(snap.justPressed.act, true);
+});
+
 test('Game.cycleItem supports cycling forward (RB/B) and backward (LB/X)', () => {
   const game = new Game();
   game.items = [true, true, true];

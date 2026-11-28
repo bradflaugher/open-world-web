@@ -440,11 +440,19 @@ window.addEventListener('keyup', (e) => {
   keys.delete(e.key.toLowerCase());
 });
 
+let windowFocused = typeof document.hasFocus === 'function' ? document.hasFocus() : true;
+
 window.addEventListener('blur', () => {
+  windowFocused = false;
   keys.clear();
   actPointerHeld = false;
   gamepad.reset();
   clearTouchStick();
+});
+
+window.addEventListener('focus', () => {
+  windowFocused = true;
+  gamepad.reset();
 });
 
 function pauseForBackground() {
@@ -533,6 +541,7 @@ function handleGamepad(gp) {
   const jp = gp.justPressed;
   if (!cutsceneModal.hidden) {
     if (jp.act || jp.cancel) {
+      if (jp.act) gamepad.consumeActUntilRelease();
       closeCutscene(false);
       return true;
     }
@@ -540,6 +549,7 @@ function handleGamepad(gp) {
   }
   if (!started) {
     if (jp.act || jp.start) {
+      if (jp.act) gamepad.consumeActUntilRelease();
       openGame({ fromGesture: false });
       return true;
     }
@@ -550,6 +560,7 @@ function handleGamepad(gp) {
   }
   if (!mapModal.hidden) {
     if (jp.act || jp.cancel || jp.map) {
+      if (jp.act) gamepad.consumeActUntilRelease();
       toggleMap(false);
       return true;
     }
@@ -634,8 +645,8 @@ function frame(now) {
   const dt = Math.min(0.05, (now - lastTs) / 1000);
   lastTs = now;
 
-  const gp = gamepad.poll();
-  const modalChanged = handleGamepad(gp);
+  const gp = (windowFocused && !document.hidden) ? gamepad.poll() : null;
+  const modalChanged = gp ? handleGamepad(gp) : false;
 
   const playing = started && mapModal.hidden && cutsceneModal.hidden;
   if (playing) {

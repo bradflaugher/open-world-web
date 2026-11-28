@@ -74,12 +74,18 @@ export class GamepadInput {
     this._getGamepads = getGamepads;
     this._prevByIndex = new Map();
     this._needsBaseline = false;
+    this._suppressActUntilRelease = false;
     this.active = false;
+  }
+
+  consumeActUntilRelease() {
+    this._suppressActUntilRelease = true;
   }
 
   reset() {
     this._prevByIndex.clear();
     this._needsBaseline = true;
+    this._suppressActUntilRelease = false;
     this.active = false;
   }
 
@@ -168,6 +174,15 @@ export class GamepadInput {
     for (const idx of this._prevByIndex.keys()) {
       if (!connectedIndices.has(idx)) {
         this._prevByIndex.delete(idx);
+      }
+    }
+
+    if (this._suppressActUntilRelease) {
+      if (!actHeld) {
+        this._suppressActUntilRelease = false;
+      } else {
+        actHeld = false;
+        justPressed.act = false;
       }
     }
 
