@@ -433,35 +433,6 @@ body.gamepad-active .controls-hint .hint-gp { display: inline; }
   color: #f4f4f5;
   border: 1px solid rgb(255 255 255 / 24%);
 }
-.dock-hint {
-  position: fixed;
-  left: 50%;
-  bottom: max(8px, env(safe-area-inset-bottom));
-  transform: translateX(-50%);
-  z-index: 8;
-  padding: 4px 12px;
-  border-radius: 999px;
-  background: rgb(14 18 24 / 62%);
-  border: 1px solid rgb(255 255 255 / 16%);
-  font: 700 11px/1.3 ui-monospace, "SF Mono", Menlo, monospace;
-  color: #f4f4f5;
-  white-space: nowrap;
-  opacity: 0.92;
-  transition: opacity 420ms ease;
-  pointer-events: auto;
-  text-shadow: 0 1px 2px rgb(0 0 0 / 65%);
-}
-.dock-hint[hidden] { display: none; }
-.dock-hint.is-dimmed { opacity: 0.42; }
-.dock-hint:hover { opacity: 0.96; }
-.dock-hint kbd { font: inherit; }
-.dock-hint .hint-sep { margin-inline: 4px; opacity: 0.65; }
-.dock-hint .hint-gp { display: none; }
-body.gamepad-active .dock-hint .hint-kb { display: none; }
-body.gamepad-active .dock-hint .hint-gp { display: inline; }
-@media (max-width: 680px), (pointer: coarse), (orientation: landscape) and (max-height: 520px) {
-  .dock-hint { display: none !important; }
-}
 
 .map-sheet {
   width: min(100%, 368px);

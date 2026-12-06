@@ -185,8 +185,6 @@ function openGame({ fromGesture = true } = {}) {
   titleEl.hidden = true;
   hud.hidden = false;
   controls.hidden = false;
-  $('dock-hint').hidden = false;
-  wakeDockHint();
   handleResize();
   updateHud();
 }
@@ -198,22 +196,12 @@ function openTitle() {
   cutsceneItem = null;
   hud.hidden = true;
   controls.hidden = true;
-  $('dock-hint').hidden = true;
   handleResize();
   updateTitleButtons();
   titleEl.hidden = false;
 }
 
 let gamepadHintsActive = false;
-let dockHintTimer = 0;
-
-function wakeDockHint() {
-  const el = $('dock-hint');
-  if (!el) return;
-  el.classList.remove('is-dimmed');
-  clearTimeout(dockHintTimer);
-  dockHintTimer = setTimeout(() => el.classList.add('is-dimmed'), 6000);
-}
 
 function renderCutsceneHint(meta) {
   const el = $('cutscene-hint');
@@ -233,7 +221,6 @@ function setGamepadHints(active) {
   if (gamepadHintsActive === active) return;
   gamepadHintsActive = active;
   document.body.classList.toggle('gamepad-active', active);
-  wakeDockHint();
   if (!cutsceneModal.hidden && cutsceneItem !== null) {
     renderCutsceneHint(ABILITY_CUTSCENES[cutsceneItem]);
   }
