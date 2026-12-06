@@ -245,8 +245,28 @@ function toggleMap(force) {
   }
 }
 
-$('btn-play').addEventListener('click', openGame);
+let newWorldConfirmTimer = null;
+function disarmNewWorld() {
+  if (!newWorldConfirmTimer) return;
+  clearTimeout(newWorldConfirmTimer);
+  newWorldConfirmTimer = null;
+  const btn = $('btn-new-world');
+  btn.classList.remove('confirming');
+  btn.textContent = 'New world';
+}
+$('btn-play').addEventListener('click', () => {
+  disarmNewWorld();
+  openGame();
+});
 $('btn-new-world').addEventListener('click', () => {
+  if (!newWorldConfirmTimer) {
+    const btn = $('btn-new-world');
+    btn.classList.add('confirming');
+    btn.textContent = 'New world?';
+    newWorldConfirmTimer = setTimeout(disarmNewWorld, 4000);
+    return;
+  }
+  disarmNewWorld();
   sound.unlock();
   game.newWorld(undefined, false);
   saveGame(game);
