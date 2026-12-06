@@ -201,6 +201,31 @@ function openTitle() {
   titleEl.hidden = false;
 }
 
+let gamepadHintsActive = false;
+
+function renderCutsceneHint(meta) {
+  const el = $('cutscene-hint');
+  if (!el || !meta) return;
+  if (!gamepadHintsActive || !meta.hint.includes('ACT (or Space)')) {
+    el.textContent = meta.hint;
+    return;
+  }
+  const [before, ...rest] = meta.hint.split('ACT (or Space)');
+  const badge = document.createElement('kbd');
+  badge.className = 'gp-btn gp-a';
+  badge.textContent = 'A';
+  el.replaceChildren(document.createTextNode(before), badge, document.createTextNode(rest.join('ACT (or Space)')));
+}
+
+function setGamepadHints(active) {
+  if (gamepadHintsActive === active) return;
+  gamepadHintsActive = active;
+  document.body.classList.toggle('gamepad-active', active);
+  if (!cutsceneModal.hidden && cutsceneItem !== null) {
+    renderCutsceneHint(ABILITY_CUTSCENES[cutsceneItem]);
+  }
+}
+
 function showCutscene(item) {
   const meta = ABILITY_CUTSCENES[item];
   if (!meta) return;
@@ -218,7 +243,7 @@ function showCutscene(item) {
   $('cutscene-icon').replaceChildren(createPixelIcon(meta.icon, 26));
   $('cutscene-title').textContent = meta.title;
   $('cutscene-summary').textContent = meta.summary;
-  $('cutscene-hint').textContent = meta.hint;
+  renderCutsceneHint(meta);
   renderCutsceneFrame(cutsceneCanvas, item, 0, game.palette);
   cutsceneModal.hidden = false;
   $('btn-cutscene-close').focus({ preventScroll: true });
@@ -553,9 +578,17 @@ function releaseStick(e) {
 canvas.addEventListener('pointerup', releaseStick);
 canvas.addEventListener('pointercancel', releaseStick);
 
+window.addEventListener('pointerdown', () => setGamepadHints(false), { passive: true });
+window.addEventListener('keydown', () => setGamepadHints(false), { passive: true });
+
 function handleGamepad(gp) {
-  if (gp.active && (stick || !stickEl.hidden)) {
-    clearTouchStick();
+  if (gp.active) {
+    setGamepadHints(true);
+    if (stick || !stickEl.hidden) {
+      clearTouchStick();
+    }
+  } else if (!gp.connected) {
+    setGamepadHints(false);
   }
 
   const jp = gp.justPressed;
