@@ -549,3 +549,7 @@ body {
   pointer-events: none;
   white-space: nowrap;
 }
+
+.credit-links { margin: 10px 0 0; font-size: 11px; opacity: 0.72; text-align: center; }
+.credit-links a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.credit-links a:hover { opacity: 1; }
