@@ -441,6 +441,10 @@ window.addEventListener('keydown', (e) => {
   }
   if (!started) {
     if (e.key === 'Enter' || e.key === ' ') {
+      const focused = document.activeElement;
+      if (focused && focused !== document.body && focused.id !== 'btn-play' && focused.matches('button, a, input, select, textarea')) {
+        return;
+      }
       e.preventDefault();
       openGame();
     }
@@ -578,8 +582,14 @@ function releaseStick(e) {
 canvas.addEventListener('pointerup', releaseStick);
 canvas.addEventListener('pointercancel', releaseStick);
 
-window.addEventListener('pointerdown', () => setGamepadHints(false), { passive: true });
-window.addEventListener('keydown', () => setGamepadHints(false), { passive: true });
+window.addEventListener('pointerdown', () => {
+  if (gamepadHintsActive) gamepad.reset();
+  setGamepadHints(false);
+}, { passive: true });
+window.addEventListener('keydown', () => {
+  if (gamepadHintsActive) gamepad.reset();
+  setGamepadHints(false);
+}, { passive: true });
 
 function handleGamepad(gp) {
   if (gp.active) {
