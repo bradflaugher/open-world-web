@@ -9,8 +9,10 @@ import { ITEM } from './world.js';
 import { createPixelIcon } from './hud-icons.js';
 import { ABILITY_CUTSCENES, renderCutsceneFrame } from './cutscene.js';
 import { GamepadInput } from './gamepad.js';
-import { renderBook, drawRelic } from './field-book.js';
-import { DYES, KIND_LABEL, RARITY } from './names.js';
+import { renderBook, drawRelic, flairIcon } from './field-book.js';
+import { KIND_LABEL, RARITY } from './names.js';
+import { FLAIR } from './flair.js';
+import { RULES } from './rooms.js';
 import { currentStreak, localDate } from './book.js';
 
 const SAVE_KEY = 'open_world_web_v1';
@@ -140,7 +142,7 @@ function updateHollowBar() {
   $('hollow-caption').textContent = run.solved
     ? (run.kind === 'sanctum' ? 'The way on is open' : 'The door is open')
     : reversed ? 'Listen, then play it back, last note first'
-      : run.room.data?.embers?.length ? 'Gather the embers, then slide to the door' : KIND_LABEL[run.kind][1];
+      : run.room.data?.embers?.length ? 'Gather the embers, then slide to the door' : RULES[run.kind].caption?.(run.room, run.state) || KIND_LABEL[run.kind][1];
 }
 
 let lastHudSig = '';
@@ -206,7 +208,7 @@ function updateHud() {
     const iconEl = $('act-icon');
     if (act) {
       btn.classList.add('ready');
-      const iconName = act.icon === 'flame' ? 'flame' : act.icon === 'stone' ? 'stones' : act.icon === 'cloak' ? 'cloak' : act.icon === 'gift' ? 'gift' : act.icon === 'star' ? 'heart' : ['door', 'bell', 'turn'].includes(act.icon) ? act.icon : 'star';
+      const iconName = act.icon === 'flame' ? 'flame' : act.icon === 'stone' ? 'stones' : act.icon === 'cloak' ? 'cloak' : act.icon === 'hook' ? 'hook' : act.icon === 'gift' ? 'gift' : act.icon === 'star' ? 'heart' : ['door', 'bell', 'turn'].includes(act.icon) ? act.icon : 'star';
       iconEl.replaceChildren(createPixelIcon(iconName, 26));
       $('act-label').textContent = act.label;
     } else {
@@ -343,8 +345,16 @@ function showRelic(data) {
   if (data.run === 'daily') notes.push(data.streak > 1 ? `Daily streak: ${data.streak} days.` : 'Come back tomorrow for another.');
   if (data.run === 'deep') notes.push('The stair goes on down.');
   $('relic-note').textContent = notes.join(' ');
-  $('relic-sigil').hidden = !data.sigil;
-  if (data.sigil) $('relic-sigil').textContent = `New sigil: ${KIND_LABEL[data.sigil][0]}. Your cloak can now be dyed ${DYES[data.sigil].name}. Look in the Field Book.`;
+  const flair = $('relic-flair');
+  flair.replaceChildren(...data.flair.map((kind) => {
+    const row = document.createElement('li');
+    const name = document.createElement('span');
+    name.textContent = FLAIR[kind].name;
+    row.append(flairIcon(kind, game.palette === 'dmg'), name);
+    return row;
+  }));
+  flair.hidden = !data.flair.length;
+  $('relic-hint').hidden = !data.flair.length;
   relicModal.hidden = false;
   $('btn-relic-close').focus({ preventScroll: true });
 }
@@ -368,7 +378,7 @@ function showMapTab(book) {
   $('book-page').hidden = !book;
   $('tab-map').setAttribute('aria-selected', String(!book));
   $('tab-book').setAttribute('aria-selected', String(book));
-  if (book) renderBook($('book-page'), game, { onDye: () => saveGame(game) });
+  if (book) renderBook($('book-page'), game, { onWear: () => saveGame(game) });
   else renderer.renderMap(mapCanvas, game);
 }
 $('tab-map').addEventListener('click', () => showMapTab(false));

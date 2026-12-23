@@ -9,7 +9,11 @@ import {
   KIND, KINDS, SANCTUM, RULES, T, MAX_TIER,
   makeRoom, cloneState, neighbor, walkPath, isSolved, isDoorOpen, isBlocked, isBlockedAfter, isFixtureTile,
 } from './rooms.js';
+import { SKILLS } from './trails.js';
 import { hollowName, makeRelic } from './names.js';
+
+// Three families, three verbs, for when a chamber has nothing better to say.
+const VERB = { trail: ['Use', 'star'], tablet: ['Mark', 'star'], machine: ['Press', 'star'] };
 
 export const STEP_TIME = 0.15; // seconds per tile at a walk
 export const RUN_STEP_TIME = 0.105;
@@ -28,6 +32,18 @@ const BIOME_KINDS = {
   [BIOME.ASH]: [KIND.BRAZIERS],
   [BIOME.RUINS]: [KIND.CHIMES],
 };
+
+// Each new art has a kind of country it is most at home in.
+const BIOME_OF = {
+  S: BIOME.SHORE, M: BIOME.MEADOW, F: BIOME.FOREST, D: BIOME.DESERT, T: BIOME.TUNDRA, R: BIOME.ROCK, A: BIOME.ASH, U: BIOME.RUINS,
+};
+export const KIND_BIOME = {};
+for (const [biome, kinds] of Object.entries(BIOME_KINDS)) for (const k of kinds) KIND_BIOME[k] = Number(biome);
+for (const k of KINDS) {
+  if (KIND_BIOME[k] !== undefined) continue;
+  KIND_BIOME[k] = BIOME_OF[RULES[k].biome];
+  BIOME_KINDS[KIND_BIOME[k]].push(k);
+}
 
 const clampTier = (t) => Math.max(0, Math.min(MAX_TIER, t));
 const mixSeed = (a, b) => (Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 1, 0xc2b2ae35)) >>> 0;
@@ -186,6 +202,7 @@ export class HollowRun {
   // A fresh press of a direction: always worth exactly one move.
   press(dir) {
     if (this.busy) return;
+    this.tapped = false;
     this.route = [];
     this.routeAct = -1;
     this.queued = dir;
@@ -204,10 +221,17 @@ export class HollowRun {
     const py = Math.floor(state.p / room.w);
     const dx = (i % room.w) - px;
     const dy = Math.floor(i / room.w) - py;
+    // Tablets and machines answer to a touch from anywhere, so nobody has to jog across a crossword.
+    if (room.tiles[i] === T.CELL && !this.solved) {
+      if (this.anim) this._finishAnim();
+      if (!this.busy) this._use(i);
+      return;
+    }
     if (dx === 0 && dy === 0) {
       if (this.action()) this.act();
       return;
     }
+    this.tapped = false;
     const toward = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0);
     const t = room.tiles[i];
     const usable = t === T.ENTRY || (!this.solved && isFixtureTile(t));
@@ -232,6 +256,7 @@ export class HollowRun {
     if (!this._canStroll()) {
       // Every step matters here, so a tap is a direction. A straight run of tiles is walked whole.
       this.queued = toward;
+      this.tapped = true;
       if (room.kind === KIND.FOOTFALL && (dx === 0 || dy === 0)) {
         this.route = new Array(Math.abs(dx) + Math.abs(dy) - 1).fill(toward);
       }
@@ -243,7 +268,7 @@ export class HollowRun {
   }
 
   _canStroll() {
-    return this.solved || ![KIND.ICE, KIND.TWIN, KIND.FOOTFALL].includes(this.room.kind);
+    return this.solved || (!RULES[this.room.kind].steps && ![KIND.ICE, KIND.TWIN, KIND.FOOTFALL].includes(this.room.kind));
   }
 
   // What Act would do right now, or null.
@@ -267,6 +292,16 @@ export class HollowRun {
     const make = (i, d) => ({ kind: 'hollow', cell: i, item: null, ...d });
     const direct = describe(front);
     if (direct) return make(front, direct);
+    const { family, act } = RULES[room.kind];
+    if (family) {
+      if (this.solved || !act) return null;
+      // Stand on a tablet's tile to use it; on a trail, face what is in the way.
+      const at = family === 'trail' ? front : room.tiles[state.p] === T.CELL ? state.p : -1;
+      const r = at >= 0 ? act(room, state, at) : null;
+      if (!r) return null;
+      const skill = r.skill === undefined ? null : SKILLS[r.skill];
+      return make(at, { label: skill?.label || VERB[family][0], icon: skill?.icon || VERB[family][1] });
+    }
     const around = [0, 1, 2, 3].map((d) => neighbor(room, state.p, d)).filter((i) => i >= 0 && room.tiles[i] !== T.ENTRY && describe(i));
     return around.length === 1 ? make(around[0], describe(around[0])) : null;
   }
@@ -292,8 +327,13 @@ export class HollowRun {
       return false;
     }
     if (!r.noUndo) this._remember();
+    const from = this.state;
     this.state = r.state;
     this.hint = null;
+    if (r.path) {
+      this.route = [];
+      this.anim = { t: 0, dur: Math.max(STEP_TIME, SLIDE_TIME * r.path.length), path: [from.p, ...r.path], push: null, twin: null, slide: true, got: [], prev: from };
+    }
     if (r.fx === 'play') {
       this.melody = { t: 0, k: -1 };
     } else if (r.bell !== undefined) {
@@ -320,6 +360,11 @@ export class HollowRun {
     this.melody = null;
   }
 
+  // Taking back a mark on a tablet leaves the Wanderer standing where they are.
+  _stay(state) {
+    return ['tablet', 'machine'].includes(RULES[this.room.kind].family) ? { ...state, p: this.state.p } : state;
+  }
+
   get canUndo() {
     return !this.solved && !this.busy && this.undoStack.length > 0;
   }
@@ -328,7 +373,7 @@ export class HollowRun {
     if (!this.canUndo) return false;
     const prev = this.undoStack.pop();
     this._stopMotion();
-    this.state = prev.state;
+    this.state = this._stay(prev.state);
     this.facing = prev.facing;
     this.emit('hollow-fx', { fx: 'undo' });
     return true;
@@ -340,7 +385,7 @@ export class HollowRun {
     if (this.solved || this.busy) return false;
     if (this._resetFor !== this.state) {
       this._resetFor = this.state;
-      this._changed = JSON.stringify(this.state) !== JSON.stringify(this.room.init);
+      this._changed = JSON.stringify(this.state) !== JSON.stringify(this._stay(this.room.init));
     }
     return this._changed;
   }
@@ -350,7 +395,7 @@ export class HollowRun {
     if (!this.canReset) return false;
     this._remember();
     this._stopMotion();
-    this.state = cloneState(this.room.init);
+    this.state = this._stay(cloneState(this.room.init));
     this.facing = 0;
     this.emit('hollow-fx', { fx: 'reset' });
     return true;
@@ -445,7 +490,15 @@ export class HollowRun {
     if (this.queued >= 0) {
       const q = this.queued;
       this.queued = -1;
+      const { tapped } = this;
+      this.tapped = false;
       if (!this._tryMove(q, run)) {
+        // Tapping something in the way spends a skill on it; merely walking into it never does.
+        const wall = neighbor(this.room, this.state.p, q);
+        if (tapped && !this.solved && RULES[this.room.kind].steps && RULES[this.room.kind].act?.(this.room, this.state, wall)) {
+          this._use(wall);
+          return;
+        }
         this.route = [];
         this.emit('hollow-fx', { fx: 'bump' });
       }
@@ -472,6 +525,7 @@ export class HollowRun {
     this.facing = dir;
     const { room } = this;
     const from = this.state.p;
+    const prev = this.state;
     let r;
     if (this.solved) {
       const n = neighbor(room, from, dir);
@@ -490,6 +544,7 @@ export class HollowRun {
     this.anim = {
       t: 0, dur: Math.max(STEP_TIME * 0.7, per * Math.max(1, r.path.length)), path, push: r.push || null, twin: r.twin || null, slide: slideMove,
       got: r.got || [],
+      prev,
     };
     this.twinFacing = r.twinDir ?? this.twinFacing;
     this.state = r.state;
@@ -575,7 +630,7 @@ export class HollowRun {
   }
 
   twinPose() {
-    if (this.room.kind !== KIND.TWIN) return null;
+    if (this.room.kind !== KIND.TWIN && !RULES[this.room.kind].twin) return null;
     const tw = this.anim?.twin;
     return tw ? this.poseOf([tw.from, tw.to], this.progress) : this.poseOf([this.state.q], 0);
   }

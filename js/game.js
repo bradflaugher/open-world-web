@@ -5,10 +5,9 @@ import {
   World, MT, MTF, BIOME, ITEM, MAX_STARS, MAX_OLD_CAIRNS,
   wrapCoord, wrapDelta, worldDist, worldBearing,
 } from './world.js';
-import { HollowRun, describeHollow, describeDaily } from './hollows.js';
-import { createBook, addRelic, addPlace, finishDaily, localDate } from './book.js';
+import { HollowRun, KIND_BIOME, describeHollow, describeDaily } from './hollows.js';
+import { createBook, addRelic, claimFlair, learn, addPlace, finishDaily, localDate } from './book.js';
 import { placeName } from './names.js';
-import { KIND, KINDS } from './rooms.js';
 
 export const DAY_DURATION_SEC = 480; // 8-minute day/night cycle
 export const WALK_SPEED = 4.2; // tiles/sec
@@ -18,19 +17,6 @@ export const PLAYER_RADIUS = 0.28; // generous kid-friendly collision radius
 
 export const HOLLOW_NOTICE = 7.5; // tiles at which a doorway is noticed and marked on the map
 const EMERGE_TIME = 0.35;
-
-// Which biome's music a chamber borrows.
-const KIND_MOOD = {
-  [KIND.STONES]: BIOME.ROCK,
-  [KIND.ICE]: BIOME.TUNDRA,
-  [KIND.MIRRORS]: BIOME.DESERT,
-  [KIND.BRAZIERS]: BIOME.ASH,
-  [KIND.FOOTFALL]: BIOME.MEADOW,
-  [KIND.CHIMES]: BIOME.RUINS,
-  [KIND.CHANNELS]: BIOME.SHORE,
-  [KIND.TWIN]: BIOME.FOREST,
-  [KIND.TIDES]: BIOME.SHORE,
-};
 
 const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 
@@ -247,7 +233,7 @@ export class Game {
   }
 
   currentBiome() {
-    if (this.hollow) return KIND_MOOD[this.hollow.kind] ?? BIOME.RUINS;
+    if (this.hollow) return KIND_BIOME[this.hollow.kind] ?? BIOME.RUINS;
     return this.world.biomeAt(Math.floor(this.player.x), Math.floor(this.player.y));
   }
 
@@ -789,6 +775,7 @@ export class Game {
     const { book } = this;
     if (type === 'room-solved') {
       book.rooms++;
+      learn(book, data.kind);
     } else if (type === 'hollow-progress') {
       if (data.run === 'hollow' && !this.world.clearedHollows.has(data.key)) {
         this.hollowProgress[data.key] = data.index;
@@ -813,20 +800,13 @@ export class Game {
       this.world.markHollowCleared(spec.key);
       delete this.hollowProgress[spec.key];
       book.hollows++;
-      // A grand hollow teaches whichever of its arts is still missing from the book.
-      const kind = spec.kind === 'grand'
-        ? spec.rooms.map((r) => r.kind).find((k) => book.sigils[k] === 0)
-        : spec.kind;
-      if (KINDS.includes(kind)) {
-        book.sigils[kind]++;
-        if (book.sigils[kind] === 1) data.sigil = kind;
-      }
     } else if (data.run === 'daily') {
       finishDaily(book, spec.date);
       data.streak = book.daily.streak;
     } else {
       book.deep.claimed = Math.max(book.deep.claimed, data.floor);
     }
+    data.flair = claimFlair(book);
     addRelic(book, relic);
     this._addStar();
     data.stars = this.stars;

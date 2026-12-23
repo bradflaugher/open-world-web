@@ -3,7 +3,9 @@
 import { CGB_BG_PAL, CGB_OBJ_PAL } from './gb-assets.js';
 import { MT } from './world.js';
 import { ART, MARKS } from './hollow-assets.js';
-import { KIND, T, DX, DY, traceBeams, wetHubs, tideHigh, neighbor } from './rooms.js';
+import { Painter } from './hollow-paint.js';
+import { FLAIR, HATS, PALS, PRINTS, drawFlair } from './flair.js';
+import { KIND, RULES, T, DX, DY, traceBeams, wetHubs, tideHigh, neighbor } from './rooms.js';
 
 const DMG = [[224, 248, 208], [136, 192, 112], [52, 104, 86], [8, 24, 32]];
 const DMG_OBP0 = [DMG[0], DMG[0], DMG[2], DMG[3]];
@@ -23,6 +25,8 @@ const TINT = {
   sanctum: [1.05, 1, 0.92],
 };
 
+const FAMILY_TINT = { trail: [0.98, 0.97, 0.9], tablet: [1, 0.96, 0.92], machine: [0.93, 0.94, 0.98] };
+
 const BELL_HUES = [
   [[232, 178, 72], [112, 60, 24]],
   [[120, 176, 208], [28, 56, 96]],
@@ -36,6 +40,14 @@ const MARK_HUES = [[255, 214, 110], [150, 214, 255], [255, 158, 158], [190, 240,
 const STONE_OBJ = 2;
 const FIRE_OBJ = 1;
 const LIGHT_OBJ = 6;
+
+// Hats rest on the brow, a touch forward when seen from the side.
+export function drawHat(put, kind, rgb, px, py, facing, look = {}) {
+  const art = HATS[FLAIR[kind].art];
+  const w = Math.max(...art.map((r) => r.length));
+  const lean = facing === 1 ? -1 : facing === 3 ? 1 : 0;
+  drawFlair(put, art, rgb, px + 8 - Math.ceil(w / 2) + lean, py + 4 - art.length, { ...look, flip: facing === 3 });
+}
 
 export class HollowRenderer {
   constructor(base) {
@@ -102,7 +114,7 @@ export class HollowRenderer {
       this.obj = Array.from({ length: 9 }, (_, i) => (i === STONE_OBJ ? DMG : i === 0 || i === 5 || i === 8 ? DMG_OBP0 : DMG_OBP1));
       return;
     }
-    const tint = TINT[room.kind] || TINT.sanctum;
+    const tint = TINT[room.kind] || FAMILY_TINT[RULES[room.kind].family] || TINT.sanctum;
     const wash = (c) => [Math.min(255, c[0] * tint[0]), Math.min(255, c[1] * tint[1]), Math.min(255, c[2] * tint[2])];
     this.bg = CGB_BG_PAL[1].map((slot) => slot.map(wash));
     // Sprite colour 0 is see-through on hardware; our own tiles use it as their brightest shade.
@@ -144,6 +156,14 @@ export class HollowRenderer {
         buf[i + 2] = rgb[2];
       }
     }
+  }
+
+  _mix(x, y, rgb, k) {
+    const { vw, vh } = this.layout;
+    if (x < 0 || y < 0 || x >= vw || y >= vh) return;
+    const buf = this.img.data;
+    const i = (y * vw + x) * 4;
+    for (let c = 0; c < 3; c++) buf[i + c] += (rgb[c] - buf[i + c]) * k;
   }
 
   _mark(k, x, y, dmg, dim = false) {
@@ -257,13 +277,17 @@ export class HollowRenderer {
         continue;
       }
       if (isPit(i)) {
-        if (room.kind === KIND.TWIN) {
+        if (room.kind === KIND.TWIN || room.data.sea) {
           this._metatile(MT.SEA, x, y, frame);
         } else {
           this._art(ART.PIT, stone, x, y);
           const up = neighbor(room, i, 0);
           if (up >= 0 && !isPit(up)) this._art(ART.PIT_LIP, stone, x, y);
         }
+        continue;
+      }
+      if (tile === T.CELL) {
+        this._art(ART.FADING, stone, x, y, { lift });
         continue;
       }
       if (tile === T.FADING || (tile === T.PIT && room.kind === KIND.FOOTFALL)) {
@@ -351,6 +375,10 @@ export class HollowRenderer {
     }
     if (room.kind === KIND.CHIMES) this._score(run, at(room.data.altar), dmg);
 
+    // The newer arts each bring their own brushwork.
+    const rules = RULES[room.kind];
+    if (rules.paint) rules.paint(new Painter(this, run, dmg), room, state);
+
     if (beams) this._drawBeams(beams, at, t, dmg);
     for (let i = 0; i < room.tiles.length; i++) {
       if (room.tiles[i] !== T.CRYSTAL) continue;
@@ -390,7 +418,11 @@ export class HollowRenderer {
     if (tw && !(solved && run.solvedT > 0.8)) {
       this._figure(run.twinFacing ?? 0, step, 4, ox + Math.round(tw.x * 16), oy + Math.round(tw.y * 16) - 2);
     }
-    this._figure(run.facing, step, 8, ox + Math.round(pose.x * 16), oy + Math.round(pose.y * 16) - 2);
+    const px = ox + Math.round(pose.x * 16);
+    const py = oy + Math.round(pose.y * 16) - 2;
+    const under = !solved && room.tiles[state.p] === T.CELL ? this._lift(px - 4, py - 8, 24, 26) : null;
+    this._wearing(game, run, pose, px, py, step, dt);
+    if (under) this._sheer(under);
 
     base.bgPal = saved[0];
     base.objPal = saved[1];
@@ -473,6 +505,66 @@ export class HollowRenderer {
     const { vw, vh } = this.layout;
     const spr = facing === 0 ? 8 + step * 4 : facing === 2 ? step * 4 : 16 + step * 4;
     this.base._blitSpr16x16(this.img.data, vw, vh, spr, pal, x, y, facing === 3, 0);
+  }
+
+  // On a tablet the Wanderer is drawn see-through, every other pixel, so the tile beneath stays legible.
+  _lift(x, y, w, h) {
+    const { vw, vh } = this.layout;
+    const x0 = Math.max(0, x);
+    const y0 = Math.max(0, y);
+    const x1 = Math.min(vw, x + w);
+    const y1 = Math.min(vh, y + h);
+    const rows = [];
+    for (let r = y0; r < y1; r++) rows.push(this.img.data.slice((r * vw + x0) * 4, (r * vw + x1) * 4));
+    return { x0, y0, rows };
+  }
+
+  _sheer({ x0, y0, rows }) {
+    const { vw } = this.layout;
+    rows.forEach((row, r) => {
+      for (let c = 0; c < row.length / 4; c++) {
+        if ((r + c) & 1) continue;
+        const i = ((y0 + r) * vw + x0 + c) * 4;
+        for (let q = 0; q < 3; q++) this.img.data[i + q] = row[c * 4 + q];
+      }
+    });
+  }
+
+  // Everything chosen from the Field Book: footprints beneath, a friend behind, a hat on top.
+  _wearing(game, run, pose, px, py, step, dt) {
+    const { ox, oy } = this.layout;
+    const { wear } = game.book;
+    const put = (x, y, w, h, rgb) => this._rect(x, y, w, h, rgb);
+    const tone = (k) => (game.palette === 'dmg' ? [DMG[1], DMG[2]] : FLAIR[k].rgb);
+    const look = game.palette === 'dmg' ? { ink: DMG[3], light: DMG[0] } : {};
+    if (this.walkRoom !== run.room) {
+      this.walkRoom = run.room;
+      this.prints = [];
+      this.friend = { x: pose.x, y: pose.y };
+    }
+    const last = this.prints[this.prints.length - 1];
+    if (wear.trail && (!last || Math.hypot(last.x - pose.x, last.y - pose.y) > 0.7)) this.prints.push({ x: pose.x, y: pose.y, t: run.time });
+    this.prints = this.prints.filter((p) => run.time - p.t < 2.4).slice(-14);
+    if (wear.trail) {
+      const art = PRINTS[FLAIR[wear.trail].art];
+      this.prints.forEach((p, i) => {
+        const age = run.time - p.t;
+        if (age < 0.12 || (age > 1.6 && (Math.floor(age * 10) & 1))) return;
+        drawFlair(put, art, tone(wear.trail), ox + Math.round(p.x * 16) + (i & 1 ? 4 : 8), oy + Math.round(p.y * 16) + 10, look);
+      });
+    }
+    if (wear.pal) {
+      const f = this.friend;
+      const [bx, by] = [pose.x - DX[run.facing] * 0.75, pose.y - DY[run.facing] * 0.75];
+      const k = Math.min(1, dt * 5);
+      f.left = Math.abs(bx - f.x) > 0.02 ? bx < f.x : f.left;
+      f.x += (bx - f.x) * k;
+      f.y += (by - f.y) * k;
+      const frames = PALS[FLAIR[wear.pal].art];
+      drawFlair(put, frames[Math.floor(run.time * 3) % frames.length], tone(wear.pal), ox + Math.round(f.x * 16) + 4, oy + Math.round(f.y * 16) + 6, { ...look, flip: !f.left });
+    }
+    this._figure(run.facing, step, 8, px, py);
+    if (wear.hat) drawHat(put, wear.hat, tone(wear.hat), px, py, run.facing, look);
   }
 
   _drawBeams({ segs }, at, t, dmg) {

@@ -665,7 +665,7 @@ body.gamepad-active .controls-hint .hint-gp { display: inline; }
 .book-stats b { display: block; font-size: 17px; line-height: 1.1; }
 .book-stats span { font-size: 10px; }
 .book-note, .places { margin: 8px 0 0; font-size: 11px; line-height: 1.5; color: #465062; }
-.sigils { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.sigils { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .sigil {
   display: flex;
   flex-direction: column;
@@ -680,6 +680,11 @@ body.gamepad-active .controls-hint .hint-gp { display: inline; }
   font: 700 9px/1 ui-monospace, "SF Mono", Menlo, monospace;
   cursor: pointer;
 }
+.sigil span { padding: 0 2px; line-height: 1.2; text-align: center; }
+#book-page h4 { margin: 14px 0 6px; font: 700 11px/1 ui-monospace, "SF Mono", Menlo, monospace; }
+.flair-art { width: 24px; height: 24px; image-rendering: pixelated; }
+.flair-found { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; }
+.flair-found li { display: flex; align-items: center; gap: 6px; font: 700 12px/1.2 ui-monospace, "SF Mono", Menlo, monospace; }
 .sigil:disabled { opacity: 0.4; cursor: default; }
 .sigil.worn { background: var(--gb-gold); box-shadow: inset 0 0 0 2px var(--gb-flame); }
 .relics { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }

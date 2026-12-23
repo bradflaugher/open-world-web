@@ -13,10 +13,14 @@ import {
   CGB_BG_PAL, CGB_OBJ_PAL,
 } from './gb-assets.js';
 import { ART, BAND_HOLLOW } from './hollow-assets.js';
-import { HollowRenderer } from './hollow-renderer.js';
-import { DYES } from './names.js';
+import { HollowRenderer, drawHat } from './hollow-renderer.js';
+import { FLAIR, PALS, PRINTS, drawFlair } from './flair.js';
+import { ICONS } from './hollow-icons.js';
 
 // Exact sprite tile indices from src/gb/assets.h
+// Shortest way round the wrapping world, fractions and all.
+const floatDelta = (from, to) => ((to - from + 98304) % 65536) - 32768;
+
 const SPR = {
   PL_DOWN0: 0,
   PL_DOWN1: 4,
@@ -339,6 +343,11 @@ export class Renderer {
       ctx.fillRect(gx + p, gy, p * 2, p * 3);
       ctx.fillRect(gx, gy + p * 2, p * 4, p * 2);
       ctx.fillRect(gx + p * 1.5, gy + p * 4, p, p);
+    } else if (icon === 'hook') {
+      ctx.fillStyle = dmg ? '#e0f8d0' : '#cfd8e6';
+      ICONS.hook.forEach((row, y) => [...row].forEach((c, x) => {
+        if (c === '#') ctx.fillRect(gx - 1 + x, gy + 1 + y, 1, 1);
+      }));
     } else if (icon === 'turn') {
       ctx.fillStyle = dmg ? '#e0f8d0' : '#9ccbe6';
       ctx.fillRect(gx, gy, p * 4, p);
@@ -360,10 +369,47 @@ export class Renderer {
 
   // The Wanderer's own colours: cloth dyed with a chosen sigil, softened as night falls.
   wandererPalette(game, plain, night = 0) {
-    const dye = DYES[game.book.dye];
+    const dye = FLAIR[game.book.wear.cloak];
     if (!dye || game.palette === 'dmg') return plain;
     const soft = (c, to) => c.map((v, i) => Math.round(lerp(v, to[i], night * 0.45)));
     return [plain[0], plain[1], soft(dye.rgb[0], plain[2]), soft(dye.rgb[1], plain[3])];
+  }
+
+  // Footprints left behind and a companion trotting after. Purely for company.
+  _followers(game, dt, put, cloth, look, toFbX, toFbY) {
+    const { wear } = game.book;
+    const p = game.player;
+    const t = game.time;
+    const far = (a) => Math.hypot(floatDelta(p.x, a.x), floatDelta(p.y, a.y));
+    if (!this.prints || this.printsWorld !== game.world || (this.friend && far(this.friend) > 6)) {
+      this.printsWorld = game.world;
+      this.prints = [];
+      this.friend = { x: p.x, y: p.y, left: false };
+    }
+    if (wear.trail && !game.glide) {
+      const last = this.prints[this.prints.length - 1];
+      if (!last || far(last) > 0.75) this.prints.push({ x: p.x, y: p.y, t });
+    }
+    this.prints = this.prints.filter((q) => t - q.t < 3).slice(-18);
+    if (wear.trail) {
+      const art = PRINTS[FLAIR[wear.trail].art];
+      this.prints.forEach((q, i) => {
+        const age = t - q.t;
+        if (age < 0.12 || (age > 2 && (Math.floor(age * 10) & 1))) return;
+        drawFlair(put, art, cloth(wear.trail), toFbX(q.x) + (i & 1 ? -4 : 1), toFbY(q.y) + 2, look);
+      });
+    }
+    if (wear.pal) {
+      const f = this.friend;
+      const dx = floatDelta(f.x, p.x - p.fx * 0.9);
+      const dy = floatDelta(f.y, p.y - p.fy * 0.9);
+      const k = Math.min(1, dt * 4);
+      if (Math.abs(dx) > 0.02) f.left = dx < 0;
+      f.x = (f.x + dx * k + 65536) % 65536;
+      f.y = (f.y + dy * k + 65536) % 65536;
+      const frames = PALS[FLAIR[wear.pal].art];
+      drawFlair(put, frames[Math.floor(t * 3) % frames.length], cloth(wear.pal), toFbX(f.x) - 4, toFbY(f.y) - 2, { ...look, flip: !f.left });
+    }
   }
 
   // Doorways are original art rather than cartridge metatiles.
@@ -521,7 +567,21 @@ export class Renderer {
       plSpr = stepFrame ? SPR.PL_DOWN1 : SPR.PL_DOWN0;
     }
     const glideLift = game.glide ? -Math.round(Math.sin((game.glide.t / game.glide.dur) * Math.PI) * (5 + (game.glide.dist || 0))) : 0;
+    const { wear } = game.book;
+    const dmgNow = game.palette === 'dmg';
+    const cloth = (k) => (dmgNow ? this.objPal[OPAL.PLAYER].slice(2) : FLAIR[k].rgb.map((c) => c.map((v, i) => lerp(v, this.objPal[OPAL.PLAYER][3][i], game.nightAmount * 0.45))));
+    const put = (x, y, w, h, rgb) => {
+      if (x < 0 || x >= vw || y < hh || y >= vh) return;
+      const i = (y * vw + x) * 4;
+      [buf[i], buf[i + 1], buf[i + 2]] = rgb;
+    };
+    const look = dmgNow ? { ink: this.objPal[OPAL.PLAYER][3], light: this.objPal[OPAL.PLAYER][1] } : {};
+    this._followers(game, dt, put, cloth, look, toFbX, toFbY);
     this._blitSpr16x16(buf, vw, vh, plSpr, OPAL.WANDERER, cx - 8, cy - 10 + glideLift, plFlipX, hh);
+    if (wear.hat && !game.glide) {
+      const side = Math.abs(p.fx) > Math.abs(p.fy) * 1.15 ? (p.fx < 0 ? 3 : 1) : 2;
+      drawHat(put, wear.hat, cloth(wear.hat), cx - 8, cy - 10 + (game.sitting ? 3 : 0), game.sitting ? 2 : side, look);
+    }
 
     // 7. Fireflies (exact Game Boy firefly sprite)
     for (const f of game.fireflies) {
