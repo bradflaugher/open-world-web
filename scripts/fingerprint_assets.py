@@ -1,25 +1,15 @@
 #!/usr/bin/env python3
-"""Stamp staged static web assets with deterministic SHA-256 content hashes.
+"""Stamp icons, manifests and social images in a staged site with content hashes.
 
-Usage:
-    python3 scripts/fingerprint_assets.py <staged_dir>
+Used by ``build_site.py``, which gives code its own folder per release. These few files keep fixed
+addresses, so links to them get ``?v=<8-char sha256>`` instead:
 
-Rewrites local asset URLs inside a staged Cloudflare Pages output directory
-(e.g. ``_site`` or ``dist``) to include ``?v=<8-char sha256>`` based on each
-referenced file's actual contents:
+1. Web app manifests (``*.webmanifest``) have their ``icons`` and ``screenshots`` ``src`` entries
+   stamped first, so ``<link rel="manifest">`` reflects icon changes.
+2. HTML files have local ``<link href>``, ``<script src>``, and ``og:image`` / ``og:image:secure_url`` /
+   ``twitter:image`` ``content`` URLs stamped when the target exists.
 
-1. Relative JS imports and local asset URLs (``src/*.js``, ``js/*.js``) are
-   stamped in a fixed-point pass so changing a leaf module also updates the
-   content hash of every importer up to the entrypoint.
-2. Web app manifests (``*.webmanifest``) have their ``icons`` and
-   ``screenshots`` ``src`` entries stamped before HTML is processed so
-   ``<link rel="manifest">`` automatically reflects icon changes.
-3. HTML files (``*.html``) have local ``<link href>``, ``<script src>``, and
-   ``og:image`` / ``og:image:secure_url`` / ``twitter:image`` ``content`` URLs
-   stamped when the target resolves to a file inside ``<staged_dir>``.
-
-Already-hashed bundler paths (``/assets/*``) and external URLs whose paths do
-not exist locally are left untouched.
+Anything under ``assets/`` already carries its hash in the path and is left alone.
 """
 
 from __future__ import annotations
@@ -27,12 +17,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import sys
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 HASH_LEN = 8
-MAX_JS_PASSES = 40  # one per level of the import graph, with room to spare
 
 FINGERPRINTED_LINK_RELS = frozenset(
     {
@@ -57,9 +45,6 @@ ATTR_RE = re.compile(
     r"""([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)')""",
     re.DOTALL,
 )
-JS_REF_RE = re.compile(
-    r"""(['"])(\.\.?/[^'"\s]+?\.(?:js|json))(?:\?v=[a-zA-Z0-9_-]+)?\1"""
-)
 
 
 def file_hash(path: Path) -> str:
@@ -68,8 +53,8 @@ def file_hash(path: Path) -> str:
 
 
 def is_already_hashed_bundle(url_path: str) -> bool:
-    """Skip Vite/bundler content-hashed output under ``/assets/``."""
-    return url_path.startswith("/assets/") or url_path.startswith("./assets/")
+    """Skip release folders under ``assets/``, whose paths already carry a hash."""
+    return url_path.startswith(("/assets/", "./assets/", "assets/"))
 
 
 def resolve_local_file(
@@ -110,41 +95,6 @@ def with_version_query(raw_url: str, version: str) -> str:
     params = [(k, v) for k, v in parse_qsl(parsed.query, keep_blank_values=True) if k != "v"]
     params.append(("v", version))
     return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urlencode(params), parsed.fragment))
-
-
-def stamp_js_graph(site_root: Path) -> int:
-    """Stamp relative JS/JSON imports in ``src/*.js`` and ``js/*.js`` until fixed point."""
-    js_files: list[Path] = []
-    for folder in ("src", "js"):
-        d = site_root / folder
-        if d.is_dir():
-            js_files.extend(sorted(d.rglob("*.js")))
-    if not js_files:
-        return 0
-
-    total_updates = 0
-    for _ in range(MAX_JS_PASSES):
-        changed = False
-        for js_path in js_files:
-            original = js_path.read_text(encoding="utf-8")
-
-            def _replace(match: re.Match[str], base: Path = js_path.parent) -> str:
-                quote, rel_path = match.group(1), match.group(2)
-                target = resolve_local_file(site_root, base, rel_path)
-                if target is None and rel_path.endswith(".json"):
-                    target = resolve_local_file(site_root, site_root, rel_path)
-                if target is None:
-                    return match.group(0)
-                return f"{quote}{rel_path}?v={file_hash(target)}{quote}"
-
-            updated = JS_REF_RE.sub(_replace, original)
-            if updated != original:
-                js_path.write_text(updated, encoding="utf-8")
-                changed = True
-                total_updates += 1
-        if not changed:
-            return total_updates
-    raise RuntimeError("JS import graph never settled; is there an import cycle?")
 
 
 def stamp_manifests(site_root: Path) -> int:
@@ -244,29 +194,9 @@ def fingerprint_site(site_dir: Path) -> dict[str, int]:
     site_root = site_dir.resolve()
     if not site_root.is_dir():
         raise FileNotFoundError(f"Staged directory not found: {site_root}")
-    js_updates = stamp_js_graph(site_root)
     manifest_updates = stamp_manifests(site_root)
     html_updates = stamp_html_files(site_root)
     return {
-        "js_files_updated": js_updates,
         "manifest_urls_stamped": manifest_updates,
         "html_urls_stamped": html_updates,
     }
-
-
-def main(argv: list[str]) -> int:
-    if len(argv) != 2:
-        print(f"Usage: {argv[0]} <staged_dir>", file=sys.stderr)
-        return 2
-    summary = fingerprint_site(Path(argv[1]))
-    print(
-        f"Fingerprinted {argv[1]}: "
-        f"{summary['html_urls_stamped']} HTML URLs, "
-        f"{summary['manifest_urls_stamped']} manifest URLs, "
-        f"{summary['js_files_updated']} JS module passes"
-    )
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main(sys.argv))
