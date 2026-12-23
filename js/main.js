@@ -9,6 +9,9 @@ import { ITEM } from './world.js';
 import { createPixelIcon } from './hud-icons.js';
 import { ABILITY_CUTSCENES, renderCutsceneFrame } from './cutscene.js';
 import { GamepadInput } from './gamepad.js';
+import { renderBook, drawRelic } from './field-book.js';
+import { DYES, KIND_LABEL, RARITY } from './names.js';
+import { currentStreak, localDate } from './book.js';
 
 const SAVE_KEY = 'open_world_web_v1';
 const SOUND_KEY = 'open_world_web_sound';
@@ -23,6 +26,8 @@ const mapModal = $('map-modal');
 const mapCanvas = $('map-canvas');
 const cutsceneModal = $('cutscene-modal');
 const cutsceneCanvas = $('cutscene-canvas');
+const relicModal = $('relic-modal');
+const hollowBar = $('hollow-bar');
 const stickEl = $('stick');
 const stickKnob = $('stick-knob');
 const toastEl = $('toast');
@@ -63,6 +68,9 @@ let cutsceneItem = null;
 let cutsceneT = 0;
 let cutsceneOpenedAt = 0;
 let cutscenePrevFocus = null;
+let relicPending = null; // { data, wait } between lifting a keepsake and admiring it
+let relicOpenedAt = 0;
+let pendingTap = -1; // an arrow key tapped faster than one frame
 
 function showToast(msg, ms = 2400) {
   toastEl.textContent = msg;
@@ -86,6 +94,54 @@ $('btn-map').replaceChildren(createPixelIcon('map', 18));
 $('btn-menu').replaceChildren(createPixelIcon('menu', 18));
 $('btn-map-close').replaceChildren(createPixelIcon('close', 16));
 document.body.classList.toggle('dmg', game.palette === 'dmg');
+
+const PUZZLE_TOOLS = [
+  { id: 'btn-undo', icon: 'undo', name: 'Undo', run: () => game.hollow?.undo() },
+  { id: 'btn-reset', icon: 'reset', name: 'Reset', run: () => game.hollow?.reset() },
+  { id: 'btn-hint', icon: 'hint', name: 'Hint', run: () => game.hollow?.showHint() },
+];
+for (const tool of PUZZLE_TOOLS) {
+  const btn = $(tool.id);
+  const lbl = document.createElement('span');
+  lbl.textContent = tool.name;
+  btn.append(createPixelIcon(tool.icon, 24), lbl);
+  btn.addEventListener('click', () => {
+    sound.unlock();
+    tool.run();
+    btn.blur(); // so Space keeps meaning Act
+  });
+}
+
+let lastHollowSig = '';
+function updateHollowBar() {
+  const run = game.hollow;
+  const sig = run ? `${run.spec.key}|${run.index}|${run.solved}|${run.canUndo}|${run.kind}` : '';
+  if (sig === lastHollowSig) return;
+  lastHollowSig = sig;
+  const inside = Boolean(run) && started;
+  document.body.classList.toggle('in-hollow', inside);
+  hollowBar.hidden = !inside;
+  $('puzzle-bar').hidden = !run;
+  $('item-bar').hidden = Boolean(run);
+  if (!run) return;
+  $('btn-undo').disabled = !run.canUndo;
+  $('btn-reset').disabled = run.solved || !run.canUndo;
+  $('btn-hint').disabled = run.solved;
+  $('hollow-name').textContent = run.type === 'deep' ? `The Deep · Floor ${run.floor}` : run.spec.name;
+  const pips = $('hollow-pips');
+  pips.textContent = '';
+  for (let i = 0; i < run.total; i++) {
+    const lit = i < run.index || (i === run.index && run.solved);
+    const pip = createPixelIcon(lit ? 'emberOn' : 'emberOff', 11);
+    if (i === run.index) pip.classList.add('here');
+    pips.append(pip);
+  }
+  const reversed = run.kind === 'chimes' && run.room.data.reverse;
+  $('hollow-caption').textContent = run.solved
+    ? (run.kind === 'sanctum' ? 'The way on is open' : 'The door is open')
+    : reversed ? 'Listen, then play it back, last note first'
+      : run.room.data?.embers?.length ? 'Gather the embers, then slide to the door' : KIND_LABEL[run.kind][1];
+}
 
 let lastHudSig = '';
 let lastActSig = '';
@@ -140,20 +196,22 @@ function updateHud() {
     }
   }
 
+  updateHollowBar();
+
   const act = game.getContextAction();
-  const actSig = act ? `${act.kind}|${act.label}` : `none|${game.selectedItem}`;
+  const actSig = act ? `${act.kind}|${act.label}|${act.icon}` : `none|${game.hollow ? 'hollow' : game.selectedItem}`;
   if (actSig !== lastActSig) {
     lastActSig = actSig;
     const btn = $('btn-act');
     const iconEl = $('act-icon');
     if (act) {
       btn.classList.add('ready');
-      const iconName = act.icon === 'flame' ? 'flame' : act.icon === 'stone' ? 'stones' : act.icon === 'cloak' ? 'cloak' : act.icon === 'gift' ? 'gift' : act.icon === 'star' ? 'heart' : 'star';
+      const iconName = act.icon === 'flame' ? 'flame' : act.icon === 'stone' ? 'stones' : act.icon === 'cloak' ? 'cloak' : act.icon === 'gift' ? 'gift' : act.icon === 'star' ? 'heart' : ['door', 'bell', 'turn'].includes(act.icon) ? act.icon : 'star';
       iconEl.replaceChildren(createPixelIcon(iconName, 26));
       $('act-label').textContent = act.label;
     } else {
       btn.classList.remove('ready');
-      iconEl.replaceChildren(createPixelIcon(ITEM_META[game.selectedItem]?.icon || 'lantern', 24));
+      iconEl.replaceChildren(createPixelIcon(game.hollow ? 'star' : ITEM_META[game.selectedItem]?.icon || 'lantern', 24));
       $('act-label').textContent = 'Act';
     }
   }
@@ -163,6 +221,10 @@ function updateTitleButtons() {
   const hasSave = Boolean(loadSave());
   $('btn-play').textContent = hasSave ? 'Continue' : 'Play';
   $('btn-new-world').hidden = !hasSave;
+  const today = localDate();
+  const streak = currentStreak(game.book, today);
+  const done = game.book.daily.last === today;
+  $('btn-daily').textContent = `Daily Hollow${done ? ' ✓' : ''}${streak > 1 ? ` · ${streak} days` : ''}`;
 }
 
 function unlockAudioFromGesture() {
@@ -185,6 +247,7 @@ function openGame({ fromGesture = true } = {}) {
   titleEl.hidden = true;
   hud.hidden = false;
   controls.hidden = false;
+  lastHollowSig = '?';
   handleResize();
   updateHud();
 }
@@ -194,6 +257,8 @@ function openTitle() {
   mapModal.hidden = true;
   cutsceneModal.hidden = true;
   cutsceneItem = null;
+  hollowBar.hidden = true;
+  document.body.classList.remove('in-hollow');
   hud.hidden = true;
   controls.hidden = true;
   handleResize();
@@ -260,13 +325,63 @@ function closeCutscene(force = false) {
   cutscenePrevFocus = null;
 }
 
-function toggleMap(force) {
-  if (!cutsceneModal.hidden) return;
+// --- Keepsakes -------------------------------------------------------------
+
+function showRelic(data) {
+  const { relic } = data;
+  relicOpenedAt = performance.now();
+  mapModal.hidden = true;
+  keys.clear();
+  actPointerHeld = false;
+  clearTouchStick();
+  const canvasEl = $('relic-canvas');
+  canvasEl.className = `rarity-${relic.r}`;
+  drawRelic(canvasEl, relic, game.palette === 'dmg');
+  $('relic-rarity').textContent = `${RARITY[relic.r]} keepsake`.toUpperCase();
+  $('relic-name').textContent = relic.n;
+  const notes = [`★ Star ${data.stars} joins your sky.`];
+  if (data.run === 'daily') notes.push(data.streak > 1 ? `Daily streak: ${data.streak} days.` : 'Come back tomorrow for another.');
+  if (data.run === 'deep') notes.push('The stair goes on down.');
+  $('relic-note').textContent = notes.join(' ');
+  $('relic-sigil').hidden = !data.sigil;
+  if (data.sigil) $('relic-sigil').textContent = `New sigil: ${KIND_LABEL[data.sigil][0]}. Your cloak can now be dyed ${DYES[data.sigil].name}. Look in the Field Book.`;
+  relicModal.hidden = false;
+  $('btn-relic-close').focus({ preventScroll: true });
+}
+
+function closeRelic(force = false) {
+  if (relicModal.hidden || (!force && performance.now() - relicOpenedAt < 450)) return;
+  relicModal.hidden = true;
+  document.activeElement?.blur?.();
+  if (game.hollow && game.hollow.type !== 'deep') game.hollow.leave();
+}
+
+$('btn-relic-close').addEventListener('click', () => closeRelic(true));
+relicModal.addEventListener('click', (e) => {
+  if (e.target === relicModal) closeRelic();
+});
+
+let bookOpen = false;
+function showMapTab(book) {
+  bookOpen = book;
+  $('map-page').hidden = book;
+  $('book-page').hidden = !book;
+  $('tab-map').setAttribute('aria-selected', String(!book));
+  $('tab-book').setAttribute('aria-selected', String(book));
+  if (book) renderBook($('book-page'), game, { onDye: () => saveGame(game) });
+  else renderer.renderMap(mapCanvas, game);
+}
+$('tab-map').addEventListener('click', () => showMapTab(false));
+$('tab-book').addEventListener('click', () => showMapTab(true));
+
+function toggleMap(force, book = false) {
+  if (!cutsceneModal.hidden || !relicModal.hidden) return;
   const show = force !== undefined ? force : mapModal.hidden;
   mapModal.hidden = !show;
   if (show) {
     $('map-title').textContent = `World #${game.worldNumber} · ★ ${game.stars}`;
-    renderer.renderMap(mapCanvas, game);
+    keys.clear();
+    showMapTab(book);
   }
 }
 
@@ -281,6 +396,11 @@ function disarmNewWorld() {
 }
 $('btn-play').addEventListener('click', () => {
   disarmNewWorld();
+  openGame();
+});
+$('btn-daily').addEventListener('click', () => {
+  disarmNewWorld();
+  if (game.hollow?.type !== 'daily' || game.hollow.spec.date !== localDate()) game.enterDaily();
   openGame();
 });
 $('btn-new-world').addEventListener('click', () => {
@@ -310,7 +430,7 @@ function togglePalette() {
   game.palette = game.palette === 'dmg' ? 'color' : 'dmg';
   saveGame(game);
   updateHud();
-  if (!mapModal.hidden) renderer.renderMap(mapCanvas, game);
+  if (!mapModal.hidden) showMapTab(bookOpen);
 }
 
 $('btn-palette').addEventListener('click', togglePalette);
@@ -419,7 +539,18 @@ actBtn.addEventListener('click', (e) => {
 // --- Input: Keyboard + Floating Touch Thumbstick + Tap-to-Walk -------------
 
 const keys = new Set();
+const ARROWS = {
+  arrowup: 0, w: 0, arrowright: 1, d: 1, arrowdown: 2, s: 2, arrowleft: 3, a: 3,
+};
 window.addEventListener('keydown', (e) => {
+  if (!relicModal.hidden) {
+    if (e.key === 'Tab') e.preventDefault();
+    if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      if (!e.repeat) closeRelic();
+    }
+    return;
+  }
   if (!cutsceneModal.hidden) {
     if (e.key === 'Tab') {
       e.preventDefault();
@@ -457,6 +588,13 @@ window.addEventListener('keydown', (e) => {
     toggleMap();
     return;
   }
+  if (k === 'j') {
+    e.preventDefault();
+    if (mapModal.hidden) toggleMap(true, true);
+    else if (bookOpen) toggleMap(false);
+    else showMapTab(true);
+    return;
+  }
   if (k === 'p') {
     togglePalette();
     return;
@@ -467,6 +605,17 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (!mapModal.hidden) return;
+  if (game.hollow) {
+    const tool = k === 'z' || k === 'u' || k === 'backspace' ? PUZZLE_TOOLS[0]
+      : k === 'r' ? PUZZLE_TOOLS[1] : k === 'h' ? PUZZLE_TOOLS[2] : null;
+    if (tool) {
+      e.preventDefault();
+      sound.unlock();
+      if (!e.repeat || tool === PUZZLE_TOOLS[0]) tool.run();
+      return;
+    }
+    if (k in ARROWS && !e.repeat) pendingTap = ARROWS[k];
+  }
   if (k === ' ' || k === 'enter' || k === 'z') {
     e.preventDefault();
     keys.add(k);
@@ -535,7 +684,7 @@ function clearTouchStick() {
 }
 
 canvas.addEventListener('pointerdown', (e) => {
-  if (!started || !mapModal.hidden || !cutsceneModal.hidden || e.button > 0) return;
+  if (!started || !mapModal.hidden || !cutsceneModal.hidden || !relicModal.hidden || e.button > 0) return;
   sound.unlock();
   canvas.setPointerCapture(e.pointerId);
   stick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, mx: 0, my: 0, moved: false };
@@ -571,9 +720,13 @@ function releaseStick(e) {
   if (!stick || e.pointerId !== stick.id) return;
   const wasDrag = stick.moved;
   clearTouchStick();
-  if (!wasDrag && started && mapModal.hidden && cutsceneModal.hidden) {
+  if (!wasDrag && started && mapModal.hidden && cutsceneModal.hidden && relicModal.hidden) {
     // Tap-to-walk: walk right to the tapped tile!
     const rect = canvas.getBoundingClientRect();
+    if (game.hollow) {
+      game.hollow.tap(renderer.hollow.screenToCell(e.clientX - rect.left, e.clientY - rect.top));
+      return;
+    }
     const target = renderer.screenToWorld(game, e.clientX - rect.left, e.clientY - rect.top);
     if (target) game.walkTarget = target;
   }
@@ -602,6 +755,14 @@ function handleGamepad(gp) {
   }
 
   const jp = gp.justPressed;
+  if (!relicModal.hidden) {
+    if (jp.act || jp.cancel) {
+      if (jp.act) gamepad.consumeActUntilRelease();
+      closeRelic();
+      return true;
+    }
+    return false;
+  }
   if (!cutsceneModal.hidden) {
     if (jp.act || jp.cancel) {
       if (jp.act) gamepad.consumeActUntilRelease();
@@ -635,6 +796,8 @@ function handleGamepad(gp) {
     if (jp.palette) {
       togglePalette();
     }
+    if (jp.prevItem || jp.nextItem) showMapTab(!bookOpen);
+    if (bookOpen && gp.my) $('book-page').scrollBy(0, gp.my * 9);
     return false;
   }
 
@@ -642,6 +805,15 @@ function handleGamepad(gp) {
     saveGame(game);
     openTitle();
     return true;
+  }
+  // Inside a hollow the face buttons are puzzle tools; Select still opens the map.
+  if (game.hollow && !jp.select) {
+    if (jp.palette) togglePalette();
+    if (jp.undo) PUZZLE_TOOLS[0].run();
+    else if (jp.reset) PUZZLE_TOOLS[1].run();
+    else if (jp.hint) PUZZLE_TOOLS[2].run();
+    if (jp.act) game.performAction();
+    return false;
   }
   if (jp.map) {
     toggleMap();
@@ -695,11 +867,71 @@ function handleResize() {
   const w = Math.max(1, Math.round(rect.width || window.innerWidth));
   const h = Math.max(1, Math.round(rect.height || window.innerHeight));
   renderer.resize(w, h, window.devicePixelRatio);
+  hollowBar.style.top = `${Math.round(rect.top)}px`;
   toastEl.style.top = `${Math.round(rect.top + renderer.horizonH * renderer.scale + 12)}px`;
 }
 window.addEventListener('resize', handleResize);
 handleResize();
 updateTitleButtons();
+
+const FX_BURST = {
+  seat: ['star', 16], crystal: ['star', 16], ember: ['fire', 14], flame: ['fire', 10], flow: ['water', 12],
+  tide: ['water', 16], wrong: ['dust', 8], push: ['dust', 5], relic: ['star', 40],
+};
+
+function handleHollowEvent(ev) {
+  const run = game.hollow;
+  switch (ev.type) {
+    case 'hollow-enter':
+      toastEl.hidden = true;
+      saveGame(game);
+      break;
+    case 'room-enter':
+      renderer.hollow.particles = [];
+      saveGame(game);
+      break;
+    case 'hollow-fx': {
+      const fx = FX_BURST[ev.fx];
+      if (fx && run) renderer.hollow.burst(ev.cell ?? run.state.p, fx[0], fx[1]);
+      break;
+    }
+    case 'hollow-hint':
+      if (ev.stuck) showToast('No way through from here · Undo a little');
+      else if (ev.unsure) showToast('Too tangled to read · Try Reset');
+      break;
+    case 'room-solved':
+      if (run) renderer.hollow.burst(run.state.p, 'star', 26);
+      saveGame(game);
+      break;
+    case 'hollow-relic':
+      relicPending = { data: ev, wait: 0.75 };
+      saveGame(game);
+      break;
+    case 'hollow-exit':
+      saveGame(game);
+      if (ev.from === 'daily') openTitle();
+      break;
+    case 'hollow-found':
+      showToast('A hollow is near');
+      break;
+    case 'place-found':
+      showToast(ev.name, 2600);
+      break;
+    case 'ring-lit':
+      showToast(`The stone wakes · ★ Star ${ev.stars}`, 3000);
+      saveGame(game);
+      break;
+    case 'hand-points':
+      showToast(ev.direction ? `A door lies ${ev.direction} · Marked on your map` : 'The hand is still', 3200);
+      saveGame(game);
+      break;
+    case 'guide-appears':
+      showToast('A golden bird wants you to follow', 3000);
+      break;
+    default:
+      break;
+  }
+}
 
 let lastTs = performance.now();
 let saveAccum = 0;
@@ -711,9 +943,16 @@ function frame(now) {
   const gp = (windowFocused && !document.hidden) ? gamepad.poll() : null;
   const modalChanged = gp ? handleGamepad(gp) : false;
 
-  const playing = started && mapModal.hidden && cutsceneModal.hidden;
+  const playing = started && mapModal.hidden && cutsceneModal.hidden && relicModal.hidden;
   if (playing) {
-    game.update(dt, modalChanged ? { mx: 0, my: 0, run: false, actHeld: false } : readInput(gp));
+    const input = modalChanged ? { mx: 0, my: 0, run: false, actHeld: false } : readInput(gp);
+    if (game.hollow && pendingTap >= 0 && !input.mx && !input.my) game.hollow.press(pendingTap);
+    pendingTap = -1;
+    game.update(dt, input);
+    if (relicPending && (relicPending.wait -= dt) <= 0) {
+      showRelic(relicPending.data);
+      relicPending = null;
+    }
     sound.update(dt, game.currentBiome(), game.litBeaconCount);
   } else {
     game.time += dt;
@@ -740,7 +979,10 @@ function frame(now) {
     } else if (ev.type === 'heart-reached') {
       showToast('The world dissolves into a new dawn…', 3000);
     } else if (ev.type === 'world-reset') {
+      relicPending = null;
       saveGame(game);
+    } else {
+      handleHollowEvent(ev);
     }
   }
 
@@ -762,4 +1004,4 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // Expose hooks for automated playtesting
-window.__ow = { game, renderer, sound, gamepad, openGame, toggleMap, showCutscene, closeCutscene };
+window.__ow = { game, renderer, sound, gamepad, openGame, openTitle, toggleMap, showMapTab, showCutscene, closeCutscene, showRelic, closeRelic };

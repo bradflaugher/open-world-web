@@ -1,9 +1,9 @@
 {
   "name": "open-world-web",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "A wordless, procedurally generated wandering game for phone and browser — web port of Open World (Game Boy).",
+  "description": "An endless, gentle world of wandering and procedurally generated puzzle hollows — spiritual successor to Open World (Game Boy).",
   "scripts": {
     "start": "python3 -m http.server 8080",
     "test": "node --test",

@@ -12,6 +12,9 @@ import {
   DMG_BGP, DMG_OBP0, DMG_OBP1,
   CGB_BG_PAL, CGB_OBJ_PAL,
 } from './gb-assets.js';
+import { ART, BAND_HOLLOW } from './hollow-assets.js';
+import { HollowRenderer } from './hollow-renderer.js';
+import { DYES } from './names.js';
 
 // Exact sprite tile indices from src/gb/assets.h
 const SPR = {
@@ -45,6 +48,7 @@ const OPAL = {
   BAND: 5,
   LIGHT: 6,
   GLOW: 7,
+  WANDERER: 8, // the player's own copy of slot 0, so a dyed cloak leaves the birds alone
 };
 
 // Classic 1989 DMG Game Boy 4-shade green palette (0 lightest .. 3 darkest)
@@ -120,7 +124,8 @@ export class Renderer {
     this.vh = 200;
     this.horizonH = 24; // exact 24 GB pixels, just like the cartridge!
     this.bgPal = Array.from({ length: 8 }, () => [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]);
-    this.objPal = Array.from({ length: 8 }, () => [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]);
+    this.hollow = new HollowRenderer(this);
+    this.objPal = Array.from({ length: 9 }, () => [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]);
   }
 
   resize(w, h, dpr) {
@@ -174,6 +179,7 @@ export class Renderer {
       for (const s of [OPAL.WEATHER, OPAL.WATCHER, OPAL.LIGHT, OPAL.GLOW]) {
         for (let c = 0; c < 4; c++) this.objPal[s][c] = o1[c];
       }
+      this.objPal[OPAL.WANDERER] = this.objPal[OPAL.PLAYER];
       return;
     }
 
@@ -195,6 +201,7 @@ export class Renderer {
         ];
       }
     }
+    this.objPal[OPAL.WANDERER] = this.wandererPalette(game, this.objPal[OPAL.PLAYER], game.nightAmount);
   }
 
   _blitBgTile(buf, vw, vh, tileIdx, palSlot, dx, dy, animFrame, minY) {
@@ -285,9 +292,109 @@ export class Renderer {
     return MT_TILES[mt * 4 + q];
   }
 
+  // Little framed pixel-art prompt that bobs above whatever Act would use.
+  drawPrompt(ctx, icon, ax, ay, dmg) {
+    const bw = 20;
+    const bh = 18;
+    const bx = ax - 10;
+    const by = ay - 10;
+    // Outer dark pixel frame + hard drop shadow
+    ctx.fillStyle = dmg ? '#081820' : '#101520';
+    ctx.fillRect(bx - 2, by - 2, bw + 4, bh + 4);
+    ctx.fillRect(ax - 2, by + bh + 2, 4, 2);
+    // Inner parchment frame
+    ctx.fillStyle = dmg ? '#e0f8d0' : '#f2ecd8';
+    ctx.fillRect(bx, by, bw, bh);
+    // Dark slate center
+    ctx.fillStyle = dmg ? '#346856' : '#242c3b';
+    ctx.fillRect(bx + 2, by + 2, bw - 4, bh - 4);
+    // Crisp pixel glyph inside
+    const p = 2;
+    const gx = bx + 6;
+    const gy = by + 4;
+    if (icon === 'flame') {
+      ctx.fillStyle = dmg ? '#88c070' : '#e07828';
+      ctx.fillRect(gx + p, gy, p * 2, p * 4);
+      ctx.fillRect(gx, gy + p, p * 4, p * 3);
+      ctx.fillStyle = dmg ? '#e0f8d0' : '#f8d068';
+      ctx.fillRect(gx + p, gy + p * 2, p * 2, p * 2);
+    } else if (icon === 'stone') {
+      ctx.fillStyle = dmg ? '#88c070' : '#98a6b8';
+      ctx.fillRect(gx, gy + p * 2, p * 4, p * 2);
+      ctx.fillStyle = dmg ? '#e0f8d0' : '#f2ecd8';
+      ctx.fillRect(gx + p, gy + p, p * 2, p);
+    } else if (icon === 'cloak') {
+      ctx.fillStyle = dmg ? '#88c070' : '#6e84a3';
+      ctx.fillRect(gx + p, gy, p * 2, p * 4);
+      ctx.fillRect(gx, gy + p * 2, p * 4, p * 2);
+      ctx.fillStyle = dmg ? '#e0f8d0' : '#f2ecd8';
+      ctx.fillRect(gx + p, gy + p, p * 2, p);
+    } else if (icon === 'door') {
+      ctx.fillStyle = dmg ? '#e0f8d0' : '#f2ecd8';
+      ctx.fillRect(gx, gy, p * 4, p * 5);
+      ctx.fillStyle = dmg ? '#081820' : '#101520';
+      ctx.fillRect(gx + p, gy + p, p * 2, p * 4);
+    } else if (icon === 'bell') {
+      ctx.fillStyle = dmg ? '#e0f8d0' : '#f8d068';
+      ctx.fillRect(gx + p, gy, p * 2, p * 3);
+      ctx.fillRect(gx, gy + p * 2, p * 4, p * 2);
+      ctx.fillRect(gx + p * 1.5, gy + p * 4, p, p);
+    } else if (icon === 'turn') {
+      ctx.fillStyle = dmg ? '#e0f8d0' : '#9ccbe6';
+      ctx.fillRect(gx, gy, p * 4, p);
+      ctx.fillRect(gx, gy, p, p * 4);
+      ctx.fillRect(gx, gy + p * 4, p * 4, p);
+      ctx.fillRect(gx + p * 3, gy + p * 2, p, p * 2);
+      ctx.fillRect(gx + p * 2, gy + p * 2, p * 3, p);
+    } else {
+      ctx.fillStyle = dmg ? '#e0f8d0' : '#f8d068';
+      ctx.fillRect(gx + p, gy, p * 2, p * 4);
+      ctx.fillRect(gx, gy + p, p * 4, p * 2);
+    }
+  }
+
+  // Background tile and palette slot for one quarter of a cartridge metatile.
+  metatile(mt, q) {
+    return { tile: MT_TILES[mt * 4 + q], pal: MT_ATTR[mt * 4 + q] };
+  }
+
+  // The Wanderer's own colours: cloth dyed with a chosen sigil, softened as night falls.
+  wandererPalette(game, plain, night = 0) {
+    const dye = DYES[game.book.dye];
+    if (!dye || game.palette === 'dmg') return plain;
+    const soft = (c, to) => c.map((v, i) => Math.round(lerp(v, to[i], night * 0.45)));
+    return [plain[0], plain[1], soft(dye.rgb[0], plain[2]), soft(dye.rgb[1], plain[3])];
+  }
+
+  // Doorways are original art rather than cartridge metatiles.
+  _blitDoorway(buf, vw, vh, art, dx, dy, minY) {
+    const pal = this.bgPal[5];
+    const fire = this.objPal[OPAL.LIGHT];
+    const lit = art === ART.HOLLOW_LIT;
+    for (let y = 0; y < 16; y++) {
+      const py = dy + y;
+      if (py < minY || py >= vh) continue;
+      for (let x = 0; x < 16; x++) {
+        const px = dx + x;
+        if (px < 0 || px >= vw) continue;
+        const c = art[y * 16 + x];
+        const rgb = c === 0 && lit ? fire[2] : pal[c];
+        const i = (py * vw + px) * 4;
+        buf[i] = rgb[0];
+        buf[i + 1] = rgb[1];
+        buf[i + 2] = rgb[2];
+        buf[i + 3] = 255;
+      }
+    }
+  }
+
   render(game, dt) {
     const ctx = this.ctx;
     if (!this.width || !this.height || !this.imgData) return;
+    if (game.hollow) {
+      this.hollow.render(game, dt);
+      return;
+    }
 
     const targetAng = Math.atan2(game.player.fx, -game.player.fy);
     this.horizonAngle += angleDiff(this.horizonAngle, targetAng) * Math.min(1, dt * 4.5);
@@ -320,6 +427,10 @@ export class Renderer {
         const sx = cx + dx * 16 - fracX;
         const sy = cy + dy * 16 - fracY;
         const mt = game.world.mtAt(tx, ty);
+        if (mt === MT.HOLLOW || mt === MT.HOLLOW_LIT) {
+          this._blitDoorway(buf, vw, vh, mt === MT.HOLLOW ? ART.HOLLOW : ART.HOLLOW_LIT, sx, sy, hh);
+          continue;
+        }
 
         for (let q = 0; q < 4; q++) {
           const qx = sx + (q & 1) * 8;
@@ -373,6 +484,14 @@ export class Renderer {
       this._blitSpr8x16(buf, vw, vh, spr, OPAL.PLAYER, bx, by, b.vx < 0, false, hh);
     }
 
+    // 4b. The guide: the same bird, in gold, waiting to be followed
+    if (game.guide) {
+      const g = game.guide;
+      const spr = g.flying ? ((Math.floor(g.flap) & 1) ? SPR.BIRD1 : SPR.BIRD0) : SPR.BIRD_SIT;
+      const bob = g.flying ? 0 : (Math.floor(t * 3) & 1);
+      this._blitSpr8x16(buf, vw, vh, spr, OPAL.LIGHT, toFbX(g.x) - 4, toFbY(g.y) - 10 - bob, g.vx < 0, false, hh);
+    }
+
     // 5. Watchers (exact 16x32 Game Boy pale Watcher sprites)
     for (const wt of game.watchers) {
       const wx = toFbX(wt.x) - 8;
@@ -402,7 +521,7 @@ export class Renderer {
       plSpr = stepFrame ? SPR.PL_DOWN1 : SPR.PL_DOWN0;
     }
     const glideLift = game.glide ? -Math.round(Math.sin((game.glide.t / game.glide.dur) * Math.PI) * (5 + (game.glide.dist || 0))) : 0;
-    this._blitSpr16x16(buf, vw, vh, plSpr, OPAL.PLAYER, cx - 8, cy - 10 + glideLift, plFlipX, hh);
+    this._blitSpr16x16(buf, vw, vh, plSpr, OPAL.WANDERER, cx - 8, cy - 10 + glideLift, plFlipX, hh);
 
     // 7. Fireflies (exact Game Boy firefly sprite)
     for (const f of game.fireflies) {
@@ -474,6 +593,27 @@ export class Renderer {
         this._blitSpr8x16(buf, vw, vh, SPR.BAND_CAIRN, OPAL.BAND, bx - 4, hh - 11, false, false, 0);
       }
     }
+    // The nearest doorway still keeping its secret
+    const door = game.world.nearestHollow(baseTx, baseTy, (h) => !game.world.clearedHollows.has(h.key), 2);
+    if (door && door.dist > 6) {
+      const bx = projectBand(worldBearing(baseTx, baseTy, door.x, door.y));
+      if (bx !== null) {
+        const ink = this.bgPal[7][3];
+        const glow = (Math.floor(t * 2) & 1) ? this.objPal[OPAL.LIGHT][2] : this.objPal[OPAL.LIGHT][1];
+        BAND_HOLLOW.forEach((row, y) => {
+          for (let x = 0; x < 8; x++) {
+            const px = bx - 4 + x;
+            if (row[x] !== '#' || px < 0 || px >= vw) continue;
+            const inner = y >= 4 && y <= 5 && (x === 3 || x === 4);
+            const rgb = inner ? glow : ink;
+            const o = ((hh - 10 + y) * vw + px) * 4;
+            buf[o] = rgb[0];
+            buf[o + 1] = rgb[1];
+            buf[o + 2] = rgb[2];
+          }
+        });
+      }
+    }
     for (let i = 0; i < 3; i++) {
       const b = game.world.beacons[i];
       const bx = projectBand(worldBearing(baseTx, baseTy, b.x, b.y));
@@ -531,46 +671,7 @@ export class Renderer {
       const dmg = game.palette === 'dmg';
       const ax = Math.round(toScreenX(act.x + 0.5));
       const ay = Math.round(toScreenY(act.y) - 10 + Math.round(Math.sin(t * 5.2) * 2.5));
-      const bw = 20;
-      const bh = 18;
-      const bx = ax - 10;
-      const by = ay - 10;
-      // Outer dark pixel frame + hard drop shadow
-      ctx.fillStyle = dmg ? '#081820' : '#101520';
-      ctx.fillRect(bx - 2, by - 2, bw + 4, bh + 4);
-      ctx.fillRect(ax - 2, by + bh + 2, 4, 2);
-      // Inner parchment frame
-      ctx.fillStyle = dmg ? '#e0f8d0' : '#f2ecd8';
-      ctx.fillRect(bx, by, bw, bh);
-      // Dark slate center
-      ctx.fillStyle = dmg ? '#346856' : '#242c3b';
-      ctx.fillRect(bx + 2, by + 2, bw - 4, bh - 4);
-      // Crisp pixel glyph inside
-      const p = 2;
-      const gx = bx + 6;
-      const gy = by + 4;
-      if (act.icon === 'flame') {
-        ctx.fillStyle = dmg ? '#88c070' : '#e07828';
-        ctx.fillRect(gx + p, gy, p * 2, p * 4);
-        ctx.fillRect(gx, gy + p, p * 4, p * 3);
-        ctx.fillStyle = dmg ? '#e0f8d0' : '#f8d068';
-        ctx.fillRect(gx + p, gy + p * 2, p * 2, p * 2);
-      } else if (act.icon === 'stone') {
-        ctx.fillStyle = dmg ? '#88c070' : '#98a6b8';
-        ctx.fillRect(gx, gy + p * 2, p * 4, p * 2);
-        ctx.fillStyle = dmg ? '#e0f8d0' : '#f2ecd8';
-        ctx.fillRect(gx + p, gy + p, p * 2, p);
-      } else if (act.icon === 'cloak') {
-        ctx.fillStyle = dmg ? '#88c070' : '#6e84a3';
-        ctx.fillRect(gx + p, gy, p * 2, p * 4);
-        ctx.fillRect(gx, gy + p * 2, p * 4, p * 2);
-        ctx.fillStyle = dmg ? '#e0f8d0' : '#f2ecd8';
-        ctx.fillRect(gx + p, gy + p, p * 2, p);
-      } else {
-        ctx.fillStyle = dmg ? '#e0f8d0' : '#f8d068';
-        ctx.fillRect(gx + p, gy, p * 2, p * 4);
-        ctx.fillRect(gx, gy + p, p * 4, p * 2);
-      }
+      this.drawPrompt(ctx, act.icon, ax, ay, dmg);
     }
 
     // Weather (crisp pixel rain / snow / light fog)
@@ -607,6 +708,8 @@ export class Renderer {
       ctx.fillStyle = `rgba(255, 250, 236, ${alpha.toFixed(3)})`;
       ctx.fillRect(0, 0, this.width, this.height);
     }
+
+    if (game.veil > 0) this.hollow._veil(ctx, game.emergeDarkness, this.width, this.height, (cx * this.scale), (cy * this.scale));
 
     // Subtle tile size export for any caller
     this.tileSize = S;
@@ -659,6 +762,19 @@ export class Renderer {
     for (const c of game.world.cairns) {
       const [cx, cy] = toMap(c.x, c.y);
       if (cx >= 4 && cx <= size - 4 && cy >= 4 && cy <= size - 4) ctx.fillRect(Math.round(cx - 2), Math.round(cy - 2), 5, 5);
+    }
+
+    // Doorways noticed so far: filled once their keepsake is found
+    for (const key of game.foundHollows) {
+      const h = game.world.hollowByKey(key);
+      if (!h) continue;
+      const [hx, hy] = toMap(h.x, h.y).map(Math.round);
+      if (hx < 6 || hx > size - 6 || hy < 6 || hy > size - 6) continue;
+      const cleared = game.world.clearedHollows.has(key);
+      ctx.fillStyle = '#242c3d';
+      ctx.fillRect(hx - 5, hy - 5, 10, 11);
+      ctx.fillStyle = cleared ? '#ffb648' : '#ece4d0';
+      ctx.fillRect(hx - 2, hy - 2, 4, 8);
     }
 
     const pin = (wx, wy, color, lit, isHeart = false) => {

@@ -1,7 +1,7 @@
 {
   "name": "Open World",
   "short_name": "Open World",
-  "description": "A wordless, procedurally generated wandering game for phone and browser.",
+  "description": "An endless, gentle world of wandering and puzzle hollows for phone and browser.",
   "start_url": ".",
   "display": "standalone",
   "background_color": "#182232",

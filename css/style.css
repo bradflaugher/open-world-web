@@ -567,7 +567,7 @@ body.gamepad-active .controls-hint .hint-gp { display: inline; }
   left: 50%;
   top: calc(env(safe-area-inset-top) + 92px);
   transform: translateX(-50%);
-  z-index: 40;
+  z-index: 20;
   padding: 8px 14px;
   border-radius: 2px;
   background: var(--gb-bg);
@@ -585,3 +585,139 @@ body.gamepad-active .controls-hint .hint-gp { display: inline; }
 .credit-links { margin: 10px 0 0; font-size: 11px; opacity: 0.72; text-align: center; }
 .credit-links a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .credit-links a:hover { opacity: 1; }
+
+/* Hollows: caption bar and puzzle tools ------------------------------------- */
+
+#hollow-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  z-index: 8;
+  padding: 9px 12px 8px;
+  text-align: center;
+  pointer-events: none;
+  background: rgba(10, 13, 21, 0.82);
+}
+.hollow-name {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 3px 10px;
+  font: 800 12px/1.2 ui-monospace, "SF Mono", Menlo, monospace;
+  letter-spacing: 0.05em;
+  color: var(--gb-gold);
+}
+.pips { display: inline-flex; gap: 3px; }
+.pips .here { outline: 1px solid var(--gb-frame); outline-offset: 1px; }
+#hollow-caption {
+  margin: 5px 0 0;
+  font: 11px/1.3 ui-monospace, "SF Mono", Menlo, monospace;
+  color: var(--gb-ink-soft);
+}
+.in-hollow #toast { margin-top: 30px; }
+.item-btn:disabled { opacity: 0.42; cursor: default; }
+.item-btn:disabled:active { transform: none; }
+
+@media (max-height: 520px) {
+  #hollow-bar { padding: 5px 10px; display: flex; justify-content: center; gap: 14px; align-items: baseline; }
+  #hollow-caption { margin: 0; }
+}
+
+/* Focus rings for keyboard players */
+:is(button, a):focus-visible { outline: 3px solid var(--gb-gold); outline-offset: 2px; }
+
+/* Map & Field Book tabs ------------------------------------------------------ */
+
+.tabs { display: inline-flex; gap: 6px; }
+.tab {
+  padding: 8px 11px;
+  border-radius: 2px;
+  border: 2px solid var(--gb-parchment-ink);
+  background: transparent;
+  color: var(--gb-parchment-ink);
+  font: 800 11px/1 ui-monospace, "SF Mono", Menlo, monospace;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.tab[aria-selected="true"] { background: var(--gb-parchment-ink); color: var(--gb-parchment); }
+.tab:disabled { opacity: 0.35; cursor: default; }
+
+#book-page {
+  height: min(62dvh, 420px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding: 2px 4px;
+  text-align: left;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+}
+#book-page * { touch-action: pan-y; }
+#book-page h3 {
+  margin: 16px 0 8px;
+  font: 800 12px/1 ui-monospace, "SF Mono", Menlo, monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.book-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; text-align: center; }
+.book-stats div { padding: 7px 2px; border: 2px solid var(--gb-parchment-ink); border-radius: 2px; }
+.book-stats b { display: block; font-size: 17px; line-height: 1.1; }
+.book-stats span { font-size: 10px; }
+.book-note, .places { margin: 8px 0 0; font-size: 11px; line-height: 1.5; color: #465062; }
+.sigils { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.sigil {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 0;
+  min-height: 48px;
+  border: 2px solid var(--gb-parchment-ink);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--gb-parchment-ink);
+  font: 700 9px/1 ui-monospace, "SF Mono", Menlo, monospace;
+  cursor: pointer;
+}
+.sigil:disabled { opacity: 0.4; cursor: default; }
+.sigil.worn { background: var(--gb-gold); box-shadow: inset 0 0 0 2px var(--gb-flame); }
+.relics { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.relics li { display: flex; align-items: center; gap: 9px; }
+.relics canvas { flex: none; width: 36px; height: 36px; image-rendering: pixelated; background: var(--gb-bg); border-radius: 2px; }
+.relics b { display: block; font-size: 11px; line-height: 1.35; }
+.relics span { font-size: 10px; line-height: 1.35; color: #465062; }
+.relics .rarity-3 canvas { box-shadow: 0 0 0 2px var(--gb-flame); }
+.relics .rarity-2 canvas { box-shadow: 0 0 0 2px #5a86c4; }
+.book-pages { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 10px; font-size: 11px; }
+body.dmg .book-note, body.dmg .places, body.dmg .relics span { color: #234b3f; }
+
+/* Keepsake reveal ------------------------------------------------------------- */
+
+#relic-canvas {
+  display: block;
+  width: 144px;
+  height: 144px;
+  margin: 6px auto 14px;
+  image-rendering: pixelated;
+  background: var(--gb-outline);
+  border: 2px solid var(--gb-frame);
+  border-radius: 2px;
+  animation: relic-rise 0.5s steps(6, end);
+}
+#relic-canvas.rarity-2, #relic-canvas.rarity-3 { border-color: var(--gb-gold); }
+#relic-canvas.rarity-3 { box-shadow: 0 0 0 4px var(--gb-flame); }
+.relic-card h2 {
+  margin: 0;
+  font: 800 17px/1.35 ui-monospace, "SF Mono", Menlo, monospace;
+  color: var(--gb-frame);
+  text-wrap: balance;
+}
+@keyframes relic-rise { from { transform: translateY(18px); opacity: 0; } }
+@media (max-height: 520px) {
+  #relic-canvas { width: 72px; height: 72px; margin: 2px auto 8px; }
+  #map-canvas { width: auto; height: 58dvh; margin: 0 auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #relic-canvas, .act-btn.ready { animation: none; }
+}

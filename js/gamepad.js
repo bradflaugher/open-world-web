@@ -117,6 +117,11 @@ export class GamepadInput {
       map: false,
       palette: false,
       start: false,
+      // The same presses under the names the puzzle chambers use
+      undo: false,
+      reset: false,
+      hint: false,
+      select: false,
     };
 
     for (let slot = 0; slot < rawPads.length; slot++) {
@@ -151,6 +156,10 @@ export class GamepadInput {
       if (rising[GP_BUTTON.Y] || rising[GP_BUTTON.SELECT]) justPressed.map = true;
       if (rising[GP_BUTTON.LT] || rising[GP_BUTTON.RT]) justPressed.palette = true;
       if (rising[GP_BUTTON.START]) justPressed.start = true;
+      if (rising[GP_BUTTON.B] || rising[GP_BUTTON.LB]) justPressed.undo = true;
+      if (rising[GP_BUTTON.X]) justPressed.reset = true;
+      if (rising[GP_BUTTON.Y]) justPressed.hint = true;
+      if (rising[GP_BUTTON.SELECT]) justPressed.select = true;
 
       if (mx === 0 && my === 0) {
         const stick = readLeftStick(pad.axes);

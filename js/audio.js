@@ -30,6 +30,9 @@ const DRONES = {
 // Prime-length loop periods (seconds) so phrases never repeat in sync
 const LOOP_PERIODS = [5.0, 7.0, 11.0, 13.0];
 
+// One clear pitch per bell in the chime chambers
+const BELLS = [329.63, 392.0, 440.0, 523.25, 659.25, 783.99];
+
 export class SoundEngine {
   constructor() {
     this.enabled = true;
@@ -217,8 +220,104 @@ export class SoundEngine {
           this._note(f, 2.2, 'sine', 0.085, i * 0.16);
         });
         break;
+      case 'hollow-fx':
+        this._hollowFx(ev);
+        break;
+      case 'hollow-enter':
+        [392.0, 329.63, 261.63, 196.0].forEach((f, i) => this._note(f, 0.5, 'triangle', 0.06, i * 0.1));
+        break;
+      case 'hollow-exit':
+        [196.0, 261.63, 329.63, 392.0].forEach((f, i) => this._note(f, 0.5, 'triangle', 0.06, i * 0.1));
+        break;
+      case 'room-solved':
+        [392.0, 523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this._note(f, 0.7, 'triangle', 0.08, i * 0.08));
+        break;
+      case 'hollow-relic':
+        [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => this._note(f, 1.6, 'sine', 0.08, i * 0.13));
+        break;
+      case 'hollow-hint':
+        this._note(ev.stuck || ev.unsure ? 207.65 : 880, 0.4, 'sine', 0.06);
+        break;
+      case 'hollow-found':
+        this._note(293.66, 1.4, 'sine', 0.06, 0);
+        this._note(440.0, 1.6, 'sine', 0.05, 0.22);
+        break;
+      case 'place-found':
+        this._note(659.25, 0.9, 'sine', 0.035);
+        break;
+      case 'ring-lit':
+      case 'hand-points':
+        [329.63, 440.0, 659.25].forEach((f, i) => this._note(f, 1.3, 'sine', 0.07, i * 0.15));
+        break;
+      case 'guide-appears':
+      case 'guide-hop':
+        this._note(1318.5, 0.09, 'sine', 0.045, 0);
+        this._note(1568.0, 0.11, 'sine', 0.045, 0.1);
+        break;
       case 'item-switch':
         this._note(440, 0.07, 'triangle', 0.045);
+        break;
+      default:
+        break;
+    }
+  }
+
+  // Every puzzle piece has its own small voice.
+  _hollowFx({ fx, bell }) {
+    switch (fx) {
+      case 'step':
+      case 'twin':
+        this._note(115 + Math.random() * 25, 0.055, 'sine', 0.025);
+        break;
+      case 'bump':
+        this._note(98, 0.07, 'triangle', 0.05);
+        break;
+      case 'push':
+        this._note(82, 0.16, 'sawtooth', 0.03);
+        this._note(110, 0.12, 'triangle', 0.05, 0.02);
+        break;
+      case 'seat':
+        this._note(130.81, 0.12, 'triangle', 0.08);
+        this._note(523.25, 0.4, 'sine', 0.07, 0.09);
+        break;
+      case 'slide':
+        this._note(740, 0.16, 'sine', 0.025);
+        this._note(622.25, 0.2, 'sine', 0.025, 0.07);
+        break;
+      case 'crumble':
+        this._note(170 + Math.random() * 40, 0.08, 'triangle', 0.05);
+        break;
+      case 'turn':
+        this._note(246.94, 0.08, 'triangle', 0.06);
+        this._note(293.66, 0.08, 'triangle', 0.05, 0.05);
+        break;
+      case 'crystal':
+      case 'ember':
+        this._note(783.99, 0.5, 'sine', 0.07);
+        this._note(1174.66, 0.7, 'sine', 0.06, 0.1);
+        break;
+      case 'flame':
+        this._note(220, 0.14, 'sawtooth', 0.035);
+        this._note(349.23, 0.2, 'triangle', 0.05, 0.05);
+        break;
+      case 'flow':
+      case 'tide':
+        this._note(293.66, 0.3, 'sine', 0.06);
+        this._note(220.0, 0.4, 'sine', 0.06, 0.1);
+        this._note(329.63, 0.4, 'sine', 0.05, 0.2);
+        break;
+      case 'bell':
+        this._note(BELLS[bell] || 440, 0.9, 'triangle', 0.1);
+        this._note((BELLS[bell] || 440) * 2, 0.6, 'sine', 0.03, 0.01);
+        break;
+      case 'wrong':
+        this._note((BELLS[bell] || 440) / 2, 0.35, 'triangle', 0.07);
+        this._note(155.56, 0.35, 'triangle', 0.05, 0.06);
+        break;
+      case 'undo':
+      case 'reset':
+        this._note(392, 0.07, 'triangle', 0.045);
+        this._note(329.63, 0.09, 'triangle', 0.045, 0.06);
         break;
       default:
         break;
