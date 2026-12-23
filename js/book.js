@@ -40,6 +40,7 @@ export function createBook(saved = null) {
       best: count(s.daily?.best),
       on: typeof s.daily?.on === 'string' ? s.daily.on : '',
       index: count(s.daily?.index),
+      hints: Array.from({ length: 3 }, (_, i) => count(s.daily?.hints?.[i])), // taken in each chamber of `on`
     },
     rooms: count(s.rooms),
     hollows: count(s.hollows),

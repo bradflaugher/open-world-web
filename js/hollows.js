@@ -19,6 +19,7 @@ export const STEP_TIME = 0.15; // seconds per tile at a walk
 export const RUN_STEP_TIME = 0.105;
 export const SLIDE_TIME = 0.055;
 export const HOLD_DELAY = 0.2; // one tap is always exactly one tile
+export const SWIPE_HOLD = 0.34; // a swipe takes longer to finish than a key press, and is still one tile
 const FADE_TIME = 0.62;
 const MAX_UNDO = 500;
 
@@ -169,6 +170,7 @@ export class HollowRun {
     this.heldDir = -1;
     this.diagonal = false;
     this.holdT = 0;
+    this.holdNeed = HOLD_DELAY;
     this.route = [];
     this.routeAct = -1;
     this.hint = null;
@@ -228,7 +230,9 @@ export class HollowRun {
       return;
     }
     if (dx === 0 && dy === 0) {
-      if (this.action()) this.act();
+      // Touching yourself uses what is at hand. It never walks you out of the chamber.
+      const a = this.action();
+      if (a && room.tiles[a.cell] !== T.ENTRY) this.act();
       return;
     }
     this.tapped = false;
@@ -292,9 +296,9 @@ export class HollowRun {
       return null;
     };
     const make = (i, d) => ({ kind: 'hollow', cell: i, item: null, ...d });
+    const { family, act } = RULES[room.kind];
     const direct = describe(front);
     if (direct) return make(front, direct);
-    const { family, act } = RULES[room.kind];
     if (family) {
       if (this.solved || !act) return null;
       // Stand on a tablet's tile to use it; on a trail, face what is in the way.
@@ -468,6 +472,7 @@ export class HollowRun {
     const { dir, diagonal } = directionFrom(input.mx || 0, input.my || 0, this.heldDir, this.diagonal);
     this.diagonal = diagonal;
     if (dir !== this.heldDir) {
+      this.holdNeed = input.swipe && this.heldDir < 0 ? SWIPE_HOLD : HOLD_DELAY;
       if (dir >= 0) this.press(dir);
       this.heldDir = dir;
       this.holdT = 0;
@@ -504,7 +509,7 @@ export class HollowRun {
         this.route = [];
         this.emit('hollow-fx', { fx: 'bump' });
       }
-    } else if (dir >= 0 && this.holdT >= HOLD_DELAY) {
+    } else if (dir >= 0 && this.holdT >= this.holdNeed) {
       this._tryMove(dir, run);
     } else if (this.route.length) {
       if (!this._tryMove(this.route.shift(), true)) this.route = [];

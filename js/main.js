@@ -12,8 +12,11 @@ import { GamepadInput } from './gamepad.js';
 import { renderBook, drawRelic, flairIcon } from './field-book.js';
 import { KIND_LABEL, RARITY } from './names.js';
 import { FLAIR } from './flair.js';
-import { RULES } from './rooms.js';
+import { RULES, T } from './rooms.js';
 import { currentStreak, localDate } from './book.js';
+import { describeDaily } from './hollows.js';
+import { dailyNote } from './share.js';
+import { DRAG_START, swipeDir, trail } from './touch.js';
 
 const SAVE_KEY = 'open_world_web_v1';
 const SOUND_KEY = 'open_world_web_sound';
@@ -107,11 +110,32 @@ for (const tool of PUZZLE_TOOLS) {
   const lbl = document.createElement('span');
   lbl.textContent = tool.name;
   btn.append(createPixelIcon(tool.icon, 24), lbl);
+  let rewind = 0;
+  let rewound = false;
+  const stop = () => clearInterval(rewind);
   btn.addEventListener('click', () => {
     sound.unlock();
-    tool.run();
+    if (!rewound) tool.run();
+    rewound = false;
     btn.blur(); // so Space keeps meaning Act
   });
+  if (tool.id !== 'btn-undo') continue;
+  // Hold Undo to keep going back.
+  btn.addEventListener('pointerdown', () => {
+    stop();
+    rewound = false;
+    const from = performance.now();
+    rewind = setInterval(() => {
+      if (performance.now() - from < 380) return;
+      if (!game.hollow?.canUndo) {
+        stop();
+        return;
+      }
+      rewound = true;
+      tool.run();
+    }, 110);
+  });
+  for (const type of ['pointerup', 'pointercancel', 'pointerleave']) btn.addEventListener(type, stop);
 }
 
 let lastHollowSig = '';
@@ -227,7 +251,31 @@ function updateTitleButtons() {
   const streak = currentStreak(game.book, today);
   const done = game.book.daily.last === today;
   $('btn-daily').textContent = `Daily Hollow${done ? ' ✓' : ''}${streak > 1 ? ` · ${streak} days` : ''}`;
+  $('btn-daily-share').hidden = !done;
 }
+
+const SHARE_LABEL = { 'btn-daily-share': 'Share today’s hollow', 'btn-relic-share': 'Share' };
+async function shareDaily(btn) {
+  const { daily } = game.book;
+  const text = dailyNote({ name: describeDaily(daily.last).name, date: daily.last, hints: daily.hints, streak: daily.streak });
+  let said = '';
+  try {
+    // Phones have a share sheet worth opening; on a desktop the clipboard is quicker.
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ text });
+    else {
+      await navigator.clipboard.writeText(text);
+      said = 'Copied!';
+    }
+  } catch (err) {
+    if (err?.name !== 'AbortError') said = 'Could not share';
+  }
+  if (!said) return;
+  btn.textContent = said;
+  setTimeout(() => {
+    btn.textContent = SHARE_LABEL[btn.id];
+  }, 1800);
+}
+for (const id of Object.keys(SHARE_LABEL)) $(id).addEventListener('click', (e) => shareDaily(e.currentTarget));
 
 function unlockAudioFromGesture() {
   if (sound.enabled && (!sound.ctx || sound.ctx.state !== 'running')) {
@@ -355,6 +403,7 @@ function showRelic(data) {
   }));
   flair.hidden = !data.flair.length;
   $('relic-hint').hidden = !data.flair.length;
+  $('btn-relic-share').hidden = data.run !== 'daily';
   relicModal.hidden = false;
   $('btn-relic-close').focus({ preventScroll: true });
 }
@@ -414,11 +463,12 @@ $('btn-play').addEventListener('click', () => {
   disarmNewWorld();
   openGame();
 });
-$('btn-daily').addEventListener('click', () => {
+function openDaily(options) {
   disarmNewWorld();
   if (game.hollow?.type !== 'daily' || game.hollow.spec.date !== localDate()) game.enterDaily();
-  openGame();
-});
+  openGame(options);
+}
+$('btn-daily').addEventListener('click', () => openDaily());
 $('btn-new-world').addEventListener('click', () => {
   if (!newWorldConfirmTimer) {
     const btn = $('btn-new-world');
@@ -560,7 +610,12 @@ const ARROWS = {
 };
 window.addEventListener('keydown', (e) => {
   if (!relicModal.hidden) {
-    if (e.key === 'Tab') e.preventDefault();
+    const share = $('btn-relic-share');
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      (share.hidden || document.activeElement === share ? $('btn-relic-close') : share).focus({ preventScroll: true });
+    }
+    if (document.activeElement === share && (e.key === 'Enter' || e.key === ' ')) return;
     if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       if (!e.repeat) closeRelic();
@@ -691,19 +746,32 @@ window.addEventListener('pageshow', () => {
 });
 
 // Touch / pointer floating joystick & tap-to-walk on the canvas
-let stick = null; // { id, x0, y0, mx, my, moved }
+let stick = null; // { id, x0, y0, mx, my, moved, dir, read, aim }
 
 function clearTouchStick() {
   stick = null;
+  renderer.hollow.aim = null;
   stickEl.hidden = true;
   stickKnob.style.transform = '';
+}
+
+// The chamber tile under a pointer that answers to a touch from anywhere, or -1.
+function aimedCell(e) {
+  const run = game.hollow;
+  if (!run || run.solved || run.busy) return -1;
+  const rect = canvas.getBoundingClientRect();
+  const cell = renderer.hollow.screenToCell(e.clientX - rect.left, e.clientY - rect.top);
+  return cell >= 0 && run.room.tiles[cell] === T.CELL ? cell : -1;
 }
 
 canvas.addEventListener('pointerdown', (e) => {
   if (!started || !mapModal.hidden || !cutsceneModal.hidden || !relicModal.hidden || e.button > 0) return;
   sound.unlock();
+  if (stick && stick.id !== e.pointerId) return; // one thumb steers; a second changes nothing
   canvas.setPointerCapture(e.pointerId);
-  stick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, mx: 0, my: 0, moved: false };
+  const cell = aimedCell(e);
+  stick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, mx: 0, my: 0, moved: false, dir: -1, read: false, aim: cell >= 0 ? game.hollow.room : null };
+  if (stick.aim) renderer.hollow.aim = { cell, touch: e.pointerType === 'touch' };
 });
 
 canvas.addEventListener('pointermove', (e) => {
@@ -712,40 +780,52 @@ canvas.addEventListener('pointermove', (e) => {
     clearTouchStick();
     return;
   }
-  const dx = e.clientX - stick.x0;
-  const dy = e.clientY - stick.y0;
-  const dist = Math.hypot(dx, dy);
-  if (!stick.moved && dist > 12) {
+  // On a tablet the finger picks a tile: slide to correct it, lift to press it, slide off to think again.
+  if (stick.aim) {
+    renderer.hollow.aim.cell = aimedCell(e);
+    return;
+  }
+  const inHollow = Boolean(game.hollow);
+  if (!stick.moved && Math.hypot(e.clientX - stick.x0, e.clientY - stick.y0) > DRAG_START) {
     stick.moved = true;
     stickEl.hidden = false;
-    stickEl.style.left = `${stick.x0}px`;
-    stickEl.style.top = `${stick.y0}px`;
   }
-  if (stick.moved) {
-    const maxR = 46;
-    const clamped = Math.min(maxR, dist);
-    const nx = dist > 0 ? dx / dist : 0;
-    const ny = dist > 0 ? dy / dist : 0;
-    stick.mx = (nx * clamped) / maxR;
-    stick.my = (ny * clamped) / maxR;
-    stickKnob.style.transform = `translate(${nx * clamped}px, ${ny * clamped}px)`;
-  }
+  if (!stick.moved) return;
+  const maxR = inHollow ? 30 : 46;
+  [stick.x0, stick.y0] = trail(stick.x0, stick.y0, e.clientX, e.clientY, maxR);
+  const dx = e.clientX - stick.x0;
+  const dy = e.clientY - stick.y0;
+  stickEl.style.left = `${stick.x0}px`;
+  stickEl.style.top = `${stick.y0}px`;
+  stick.mx = dx / maxR;
+  stick.my = dy / maxR;
+  if (inHollow && Math.hypot(dx, dy) > 6) stick.dir = swipeDir(dx, dy, stick.dir);
+  stickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
 });
 
 function releaseStick(e) {
   if (!stick || e.pointerId !== stick.id) return;
-  const wasDrag = stick.moved;
+  const { moved, dir, read, aim } = stick;
+  const cell = renderer.hollow.aim?.cell ?? -1;
   clearTouchStick();
-  if (!wasDrag && started && mapModal.hidden && cutsceneModal.hidden && relicModal.hidden) {
-    // Tap-to-walk: walk right to the tapped tile!
-    const rect = canvas.getBoundingClientRect();
-    if (game.hollow) {
-      game.hollow.tap(renderer.hollow.screenToCell(e.clientX - rect.left, e.clientY - rect.top));
-      return;
-    }
-    const target = renderer.screenToWorld(game, e.clientX - rect.left, e.clientY - rect.top);
-    if (target) game.walkTarget = target;
+  if (e.type === 'pointercancel') return; // the phone took the touch away; that was not a tap
+  if (!started || !mapModal.hidden || !cutsceneModal.hidden || !relicModal.hidden) return;
+  if (aim) {
+    if (cell >= 0 && game.hollow?.room === aim) game.hollow.tap(cell);
+    return;
   }
+  if (moved) {
+    if (game.hollow && !read && dir >= 0) pendingTap = dir; // a flick quicker than one frame
+    return;
+  }
+  // Tap-to-walk: walk right to the tapped tile!
+  const rect = canvas.getBoundingClientRect();
+  if (game.hollow) {
+    game.hollow.tap(renderer.hollow.screenToCell(e.clientX - rect.left, e.clientY - rect.top));
+    return;
+  }
+  const target = renderer.screenToWorld(game, e.clientX - rect.left, e.clientY - rect.top);
+  if (target) game.walkTarget = target;
 }
 
 canvas.addEventListener('pointerup', releaseStick);
@@ -852,6 +932,7 @@ function handleGamepad(gp) {
 function readInput(gp) {
   let mx = 0;
   let my = 0;
+  let swipe = false;
   let run = keys.has('shift') || keys.has('x') || keys.has('b');
 
   if (keys.has('arrowleft') || keys.has('a')) mx -= 1;
@@ -871,9 +952,15 @@ function readInput(gp) {
     mx = stick.mx;
     my = stick.my;
     if (Math.hypot(mx, my) > 0.82) run = true;
+    if (game.hollow) {
+      stick.read = true;
+      mx = [0, 1, 0, -1][stick.dir] || 0;
+      my = [-1, 0, 1, 0][stick.dir] || 0;
+      swipe = true;
+    }
   }
   const actHeld = actPointerHeld || keys.has(' ') || keys.has('z') || keys.has('enter') || Boolean(gp?.actHeld);
-  return { mx, my, run, actHeld };
+  return { mx, my, run, actHeld, swipe };
 }
 
 // --- Main Loop -------------------------------------------------------------
@@ -895,6 +982,11 @@ const FX_BURST = {
   tide: ['water', 16], wrong: ['dust', 8], push: ['dust', 5], relic: ['star', 40],
 };
 
+// A small buzz under the thumb, on phones that have one. It follows the sound switch.
+function buzz(pattern) {
+  if (sound.enabled && navigator.userActivation?.hasBeenActive) navigator.vibrate?.(pattern);
+}
+
 function handleHollowEvent(ev) {
   const run = game.hollow;
   switch (ev.type) {
@@ -909,6 +1001,7 @@ function handleHollowEvent(ev) {
     case 'hollow-fx': {
       const fx = FX_BURST[ev.fx];
       if (fx && run) renderer.hollow.burst(ev.cell ?? run.state.p, fx[0], fx[1]);
+      if (fx) buzz(ev.fx === 'wrong' ? 24 : 8);
       break;
     }
     case 'hollow-hint':
@@ -917,6 +1010,7 @@ function handleHollowEvent(ev) {
       break;
     case 'room-solved':
       if (run) renderer.hollow.burst(run.state.p, 'star', 26);
+      buzz([14, 50, 26]);
       saveGame(game);
       break;
     case 'hollow-relic':
@@ -1020,6 +1114,15 @@ function frame(now) {
 }
 
 requestAnimationFrame(frame);
+
+// A shared link (#daily) goes straight down into today's hollow, unless it is already done.
+function followLink() {
+  if (location.hash !== '#daily') return;
+  history.replaceState(null, '', location.pathname + location.search);
+  if (!started && game.book.daily.last !== localDate()) openDaily({ fromGesture: false });
+}
+window.addEventListener('hashchange', followLink);
+followLink();
 
 // Expose hooks for automated playtesting
 window.__ow = { game, renderer, sound, gamepad, openGame, openTitle, toggleMap, showMapTab, showCutscene, closeCutscene, showRelic, closeRelic };

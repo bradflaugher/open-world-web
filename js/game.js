@@ -92,11 +92,13 @@ export class Game {
   }
 
   _loadState(s) {
-    const oldCairns = Array.isArray(s.oldCairns) ? s.oldCairns.slice(0, MAX_OLD_CAIRNS) : [];
+    const oldCairns = Array.isArray(s.oldCairns)
+      ? s.oldCairns.filter((c) => c && Number.isFinite(c.dx) && Number.isFinite(c.dy)).slice(0, MAX_OLD_CAIRNS)
+      : [];
     const seed = typeof s.seed === 'number' ? (s.seed & 0xffff) : 1;
     this._startFreshWorld(seed, typeof s.stars === 'number' ? s.stars : 3, oldCairns, s.worldNumber || 1);
     if (Array.isArray(s.mods)) {
-      for (const [x, y, mt] of s.mods) {
+      for (const [x, y, mt] of s.mods.filter(Array.isArray)) {
         if (typeof x === 'number' && typeof y === 'number' && typeof mt === 'number') {
           this.world.setMod(x, y, mt);
         }
@@ -766,6 +768,7 @@ export class Game {
     if (daily.on !== date) {
       daily.on = date;
       daily.index = 0;
+      daily.hints = [];
     }
     const cleared = daily.last === date;
     return this._startRun(describeDaily(date), { cleared, index: cleared ? 0 : daily.index });
@@ -785,6 +788,10 @@ export class Game {
         book.deep.floor = data.index;
         book.deep.best = Math.max(book.deep.best, data.index);
       }
+    } else if (type === 'hollow-hint' && this.hollow?.type === 'daily' && !data.stuck && !data.unsure) {
+      const { index, spec } = this.hollow;
+      const { daily } = book;
+      if (daily.on === spec.date && daily.last !== spec.date && index < 3) daily.hints[index] = (daily.hints[index] || 0) + 1;
     } else if (type === 'hollow-relic') {
       this._claimRelic(data);
     }

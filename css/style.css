@@ -311,6 +311,7 @@ body {
   place-items: center;
   padding: 20px;
   overflow-y: auto;
+  touch-action: pan-y; /* short screens scroll */
   background: rgba(12, 16, 26, 0.72);
 }
 
@@ -619,6 +620,12 @@ body.gamepad-active .controls-hint .hint-gp { display: inline; }
 .item-btn:disabled { opacity: 0.42; cursor: default; }
 .item-btn:disabled:active { transform: none; }
 
+@media (max-height: 520px) and (min-width: 560px) {
+  .title-card { width: min(100%, 560px); padding: 16px 20px; }
+  .tagline { margin: 8px 0 12px; }
+  .title-actions { display: grid; grid-template-columns: 1fr 1fr; }
+  .title-actions .play-btn { grid-column: 1 / -1; }
+}
 @media (max-height: 520px) {
   #hollow-bar { padding: 5px 10px; display: flex; justify-content: center; gap: 14px; align-items: baseline; }
   #hollow-caption { margin: 0; }
@@ -715,6 +722,7 @@ body.dmg .book-note, body.dmg .places, body.dmg .relics span { color: #234b3f; }
 }
 #relic-canvas.rarity-2, #relic-canvas.rarity-3 { border-color: var(--gb-gold); }
 #relic-canvas.rarity-3 { box-shadow: 0 0 0 4px var(--gb-flame); }
+.share-btn { width: 100%; margin-top: 12px; }
 .relic-card h2 {
   margin: 0;
   font: 800 17px/1.35 ui-monospace, "SF Mono", Menlo, monospace;

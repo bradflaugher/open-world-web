@@ -60,6 +60,7 @@ export class HollowRenderer {
     this.fb = document.createElement('canvas');
     this.fbCtx = this.fb.getContext('2d');
     this.layout = null;
+    this.aim = null; // { cell, touch }: the tile under a finger that has not lifted yet
     this.particles = [];
     this.bg = null;
     this.obj = null;
@@ -75,7 +76,7 @@ export class HollowRenderer {
     const availW = landscapePhone ? w - 230 : w;
     const availH = Math.max(80, h - top - bottom);
     // The outer walls may run off a narrow screen a little: bigger tiles are easier to tap.
-    const trim = w < 600 ? 22 : 0;
+    const trim = w < 600 ? 28 : 0;
     const fit = Math.min(availW / (room.w * 16 - trim), availH / (room.h * 16));
     const scale = Math.max(1, Math.min(5 * dpr, Math.floor(fit * dpr))) / dpr;
     const vw = Math.ceil(w / scale);
@@ -444,6 +445,17 @@ export class HollowRenderer {
     const sy = (cy) => (oy + cy * 16) * scale;
     const gold = dmg ? '#e0f8d0' : '#f8d068';
 
+    if (this.aim && this.aim.cell >= 0) {
+      const ax = this.aim.cell % room.w;
+      const ay = Math.floor(this.aim.cell / room.w);
+      if (this.aim.touch) {
+        // A fingertip hides its own tile, so mark the whole row and column too.
+        ctx.fillStyle = dmg ? 'rgba(224, 248, 208, 0.3)' : 'rgba(248, 208, 104, 0.26)';
+        ctx.fillRect(sx(1), sy(ay), S * (room.w - 2), S);
+        ctx.fillRect(sx(ax), sy(1), S, S * (room.h - 2));
+      }
+      this._brackets(ctx, sx(ax), sy(ay), S, gold, 3);
+    }
     if (run.hint) {
       const hx = run.hint.cell % room.w;
       const hy = Math.floor(run.hint.cell / room.w);

@@ -243,7 +243,11 @@ const RULES = {
       Object.assign(room.init, { m: 0, v: [] });
       return room;
     },
-    key: (s) => `${s.p}|${s.v.slice().sort((a, b) => a - b).join()}`,
+    key(s) {
+      const bits = [0, 0, 0]; // which floor is gone, one bit a tile
+      for (const i of s.v) bits[i >> 5] |= 1 << (i & 31);
+      return `${s.p}|${bits}`;
+    },
     open: gathered,
     step(room, s, d) {
       const n = ahead(room, s, d, gathered(room, s));
