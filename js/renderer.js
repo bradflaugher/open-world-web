@@ -3,6 +3,7 @@
 // animations, 8x16 sprites (Wanderer with cloak, Watchers, birds, wisps, glow),
 // 360-degree horizon band, and 4-phase CGB / 1989 DMG palettes at crisp integer scale.
 
+import { isLost } from './screen.js';
 import {
   MT, MAX_STARS, wrapCoord, wrapDelta, worldBearing,
 } from './world.js';
@@ -117,11 +118,7 @@ const CORNER_DIRS = [
 
 export class Renderer {
   constructor(canvas) {
-    this.canvas = canvas;
-    this.ctx = canvas.getContext('2d');
-    this.fb = document.createElement('canvas'); // crisp native GB-resolution framebuffer
-    this.fbCtx = this.fb.getContext('2d');
-    this.imgData = null;
+    this.adopt(canvas);
     this.horizonAngle = 0;
     this.scale = 3;
     this.vw = 320;
@@ -130,6 +127,20 @@ export class Renderer {
     this.bgPal = Array.from({ length: 8 }, () => [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]);
     this.hollow = new HollowRenderer(this);
     this.objPal = Array.from({ length: 9 }, () => [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]);
+  }
+
+  // Take up a canvas, with fresh framebuffers behind it. Call resize() next.
+  adopt(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.fb = document.createElement('canvas'); // crisp native GB-resolution framebuffer
+    this.fbCtx = this.fb.getContext('2d');
+    this.imgData = null;
+    this.hollow?.renew();
+  }
+
+  get lost() {
+    return isLost(this.ctx) || isLost(this.fbCtx) || isLost(this.hollow.fbCtx);
   }
 
   resize(w, h, dpr) {

@@ -15,6 +15,7 @@ import { FLAIR } from './flair.js';
 import { RULES, T } from './rooms.js';
 import { currentStreak, localDate } from './book.js';
 import { describeDaily } from './hollows.js';
+import { isBlank, replaceCanvas } from './screen.js';
 import { dailyNote } from './share.js';
 import { DRAG_START, swipeDir, trail } from './touch.js';
 
@@ -23,14 +24,14 @@ const SOUND_KEY = 'open_world_web_sound';
 
 const $ = (id) => document.getElementById(id);
 
-const canvas = $('canvas');
+let canvas = $('canvas');
 const hud = $('hud');
 const controls = $('controls');
 const titleEl = $('title');
 const mapModal = $('map-modal');
-const mapCanvas = $('map-canvas');
+let mapCanvas = $('map-canvas');
 const cutsceneModal = $('cutscene-modal');
-const cutsceneCanvas = $('cutscene-canvas');
+let cutsceneCanvas = $('cutscene-canvas');
 const relicModal = $('relic-modal');
 const hollowBar = $('hollow-bar');
 const stickEl = $('stick');
@@ -300,6 +301,7 @@ function openGame({ fromGesture = true } = {}) {
   lastHollowSig = '?';
   handleResize();
   updateHud();
+  lookSoon();
 }
 
 function openTitle() {
@@ -764,7 +766,7 @@ function aimedCell(e) {
   return cell >= 0 && run.room.tiles[cell] === T.CELL ? cell : -1;
 }
 
-canvas.addEventListener('pointerdown', (e) => {
+function pressStick(e) {
   if (!started || !mapModal.hidden || !cutsceneModal.hidden || !relicModal.hidden || e.button > 0) return;
   sound.unlock();
   if (stick && stick.id !== e.pointerId) return; // one thumb steers; a second changes nothing
@@ -772,9 +774,9 @@ canvas.addEventListener('pointerdown', (e) => {
   const cell = aimedCell(e);
   stick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, mx: 0, my: 0, moved: false, dir: -1, read: false, aim: cell >= 0 ? game.hollow.room : null };
   if (stick.aim) renderer.hollow.aim = { cell, touch: e.pointerType === 'touch' };
-});
+}
 
-canvas.addEventListener('pointermove', (e) => {
+function moveStick(e) {
   if (!stick || e.pointerId !== stick.id) return;
   if (gamepad.active) {
     clearTouchStick();
@@ -801,7 +803,7 @@ canvas.addEventListener('pointermove', (e) => {
   stick.my = dy / maxR;
   if (inHollow && Math.hypot(dx, dy) > 6) stick.dir = swipeDir(dx, dy, stick.dir);
   stickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
-});
+}
 
 function releaseStick(e) {
   if (!stick || e.pointerId !== stick.id) return;
@@ -828,8 +830,13 @@ function releaseStick(e) {
   if (target) game.walkTarget = target;
 }
 
-canvas.addEventListener('pointerup', releaseStick);
-canvas.addEventListener('pointercancel', releaseStick);
+function listenToCanvas() {
+  canvas.addEventListener('pointerdown', pressStick);
+  canvas.addEventListener('pointermove', moveStick);
+  canvas.addEventListener('pointerup', releaseStick);
+  canvas.addEventListener('pointercancel', releaseStick);
+}
+listenToCanvas();
 
 window.addEventListener('pointerdown', () => {
   if (gamepadHintsActive) gamepad.reset();
@@ -1046,10 +1053,7 @@ function handleHollowEvent(ev) {
 let lastTs = performance.now();
 let saveAccum = 0;
 
-function frame(now) {
-  const dt = Math.min(0.05, (now - lastTs) / 1000);
-  lastTs = now;
-
+function tick(dt) {
   const gp = (windowFocused && !document.hidden) ? gamepad.poll() : null;
   const modalChanged = gp ? handleGamepad(gp) : false;
 
@@ -1108,10 +1112,94 @@ function frame(now) {
       saveGame(game);
     }
   }
-
-  renderer.render(game, dt);
-  requestAnimationFrame(frame);
 }
+
+// --- Mending the picture ------------------------------------------------------
+
+const MEND_KEY = 'open-world-mended';
+const RESUME_KEY = 'open-world-resume';
+let looks = []; // moments at which to check that something is really on the screen
+let mends = 0; // rebuilt canvases since the last healthy look
+let lastMend = -1e9;
+let faults = 0; // frames in a row that went wrong
+let faultShown = false;
+
+// Pages come back to life here: look now, and again a little later.
+function lookSoon() {
+  const now = performance.now();
+  looks = [now + 250, now + 1000, now + 2500];
+}
+
+function mendCanvas(now) {
+  if (now - lastMend < 400) return;
+  lastMend = now;
+  mends++;
+  if (mends > 4) {
+    startOver('the picture was lost');
+    return;
+  }
+  clearTouchStick();
+  canvas = replaceCanvas(canvas);
+  mapCanvas = replaceCanvas(mapCanvas);
+  cutsceneCanvas = replaceCanvas(cutsceneCanvas);
+  listenToCanvas();
+  renderer.adopt(canvas);
+  handleResize();
+  if (!mapModal.hidden) showMapTab(bookOpen);
+  looks = [now + 450];
+}
+
+// The last resort is what a player would do: reload and carry on. Once, so it can never go round in circles.
+function startOver(why) {
+  if (faultShown) return;
+  faultShown = true;
+  try {
+    if (Date.now() - Number(sessionStorage.getItem(MEND_KEY) || 0) > 60000) {
+      sessionStorage.setItem(MEND_KEY, String(Date.now()));
+      if (started) sessionStorage.setItem(RESUME_KEY, '1');
+      saveGame(game);
+      location.reload();
+      return;
+    }
+  } catch {
+    // No session storage: say so instead of reloading
+  }
+  showToast(`Something broke: ${why}`, 15000);
+}
+
+function frame(now) {
+  requestAnimationFrame(frame); // first, so nothing below can stop the next one
+  const dt = Math.min(0.05, (now - lastTs) / 1000);
+  lastTs = now;
+  let fault = null;
+  try {
+    tick(dt);
+  } catch (err) {
+    fault = err;
+  }
+  try {
+    renderer.render(game, dt);
+    if (renderer.lost) mendCanvas(now);
+    else if (looks.length && now >= looks[0]) {
+      looks.shift();
+      if (isBlank(canvas)) mendCanvas(now);
+      else mends = 0;
+    }
+  } catch (err) {
+    fault = err;
+    handleResize(); // drops any half-finished drawing state
+  }
+  faults = fault ? faults + 1 : 0;
+  if (!fault) return;
+  if (faults === 1) console.error(fault);
+  if (faults >= 20) startOver(fault.message);
+}
+
+window.addEventListener('focus', lookSoon);
+window.addEventListener('pageshow', lookSoon);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) lookSoon();
+});
 
 requestAnimationFrame(frame);
 
@@ -1123,6 +1211,15 @@ function followLink() {
 }
 window.addEventListener('hashchange', followLink);
 followLink();
+
+// Back from startOver(): carry straight on.
+try {
+  const resume = sessionStorage.getItem(RESUME_KEY);
+  sessionStorage.removeItem(RESUME_KEY);
+  if (resume && !started) openGame({ fromGesture: false });
+} catch {
+  // No session storage
+}
 
 // Expose hooks for automated playtesting
 window.__ow = { game, renderer, sound, gamepad, openGame, openTitle, toggleMap, showMapTab, showCutscene, closeCutscene, showRelic, closeRelic };
