@@ -84,10 +84,20 @@ export function dailySeed(date) {
   return h >>> 0;
 }
 
+// The daily is where a shared link lands, so it opens on something anyone can read at a glance:
+// a goal you can see, and no counting or logic grids.
+export const EASY_KINDS = [
+  'stones', 'ice', 'mirrors', 'winds', 'portals', 'colours', 'crumble', 'leap', 'hook', 'burn',
+  'cairns', 'planks', 'tow', 'lure', 'stride', 'mapmaker', 'symmetry', 'pairs', 'oddone', 'flood',
+];
+
 export function describeDaily(date) {
   const seed = dailySeed(date);
   const rng = mulberry32(seed);
-  const rooms = shuffled(rng, KINDS).slice(0, 3).map((kind, i) => ({ kind, tier: [1, 3, 5][i], seed: mixSeed(seed, i) }));
+  const kinds = shuffled(rng, KINDS).slice(0, 3);
+  const easy = EASY_KINDS.filter((k) => !kinds.includes(k, 1));
+  kinds[0] = easy[Math.floor(rng() * easy.length)];
+  const rooms = kinds.map((kind, i) => ({ kind, tier: [0, 3, 5][i], seed: mixSeed(seed, i) }));
   rooms.push({ kind: SANCTUM, tier: 5, seed: mixSeed(seed, 99) });
   return { type: 'daily', key: `daily-${date}`, date, seed, tier: 5, kind: 'grand', name: hollowName(seed, 'grand'), rooms };
 }

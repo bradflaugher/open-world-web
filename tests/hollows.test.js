@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World, MT, MTF, MT_FLAGS, worldDist } from '../js/world.js';
 import { Game } from '../js/game.js';
-import { deepRoom, describeHollow, directionFrom, dailySeed } from '../js/hollows.js';
-import { KIND, KINDS, SANCTUM, RULES, neighbor } from '../js/rooms.js';
+import { EASY_KINDS, deepRoom, describeDaily, describeHollow, directionFrom, dailySeed } from '../js/hollows.js';
+import { KIND, KINDS, SANCTUM, RULES, makeRoom, neighbor } from '../js/rooms.js';
+import { playByHints } from './play-by-hints.js';
 import { createBook, addRelic, finishDaily, currentStreak, toggleFlair, MAX_RELICS } from '../js/book.js';
 import { hollowName, makeRelic, relicGlyph } from '../js/names.js';
 import { FLAIR, SLOTS } from '../js/flair.js';
@@ -477,4 +478,18 @@ test('a damaged save still opens', () => {
   const g = new Game({ seed: 3, mods: [null, 4, [1, 2, 'x']], oldCairns: [null, { dx: 'a' }, { dx: 1, dy: 2 }], book: { daily: { hints: 'x' } } });
   assert.equal(g.world.oldCairns.length, 1);
   g.update(1 / 60, { mx: 1 });
+});
+
+test('every daily opens with a short, easy chamber, and they all take their turn', () => {
+  const seen = new Set();
+  for (let day = 0; day < 300; day++) {
+    const date = new Date(Date.UTC(2026, 11, 23 + day)).toISOString().slice(0, 10);
+    const { rooms } = describeDaily(date);
+    assert.ok(EASY_KINDS.includes(rooms[0].kind), `${date} opens on ${rooms[0].kind}`);
+    assert.equal(new Set(rooms.map((r) => r.kind)).size, 4, `${date} repeats a kind`);
+    const { moves } = playByHints(makeRoom(rooms[0].kind, rooms[0].tier, rooms[0].seed));
+    assert.ok(moves > 0 && moves <= 30, `${date} ${rooms[0].kind} takes ${moves}`);
+    seen.add(rooms[0].kind);
+  }
+  assert.deepEqual([...seen].sort(), [...EASY_KINDS].sort());
 });
