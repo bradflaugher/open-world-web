@@ -3,14 +3,36 @@
 
 import {
   World, MT, MTF, BIOME, ITEM, MAX_STARS, MAX_OLD_CAIRNS,
-  wrapCoord, wrapDelta,
+  wrapCoord, wrapDelta, worldDist, worldBearing,
 } from './world.js';
+import { HollowRun, describeHollow, describeDaily } from './hollows.js';
+import { createBook, addRelic, addPlace, finishDaily, localDate } from './book.js';
+import { placeName } from './names.js';
+import { KIND, KINDS } from './rooms.js';
 
 export const DAY_DURATION_SEC = 480; // 8-minute day/night cycle
 export const WALK_SPEED = 4.2; // tiles/sec
 export const RUN_SPEED = 7.0; // tiles/sec
 export const GLIDE_SPEED = 11.5; // tiles/sec
 export const PLAYER_RADIUS = 0.28; // generous kid-friendly collision radius
+
+export const HOLLOW_NOTICE = 7.5; // tiles at which a doorway is noticed and marked on the map
+const EMERGE_TIME = 0.35;
+
+// Which biome's music a chamber borrows.
+const KIND_MOOD = {
+  [KIND.STONES]: BIOME.ROCK,
+  [KIND.ICE]: BIOME.TUNDRA,
+  [KIND.MIRRORS]: BIOME.DESERT,
+  [KIND.BRAZIERS]: BIOME.ASH,
+  [KIND.FOOTFALL]: BIOME.MEADOW,
+  [KIND.CHIMES]: BIOME.RUINS,
+  [KIND.CHANNELS]: BIOME.SHORE,
+  [KIND.TWIN]: BIOME.FOREST,
+  [KIND.TIDES]: BIOME.SHORE,
+};
+
+const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 
 export class Game {
   constructor(saved = null) {
@@ -31,6 +53,8 @@ export class Game {
     this.dayCount = 0;
     this.time = 0;
     this.palette = 'color'; // 'color' | 'dmg'
+    this.hollow = null; // the HollowRun being explored, if any
+    this.book = createBook(saved?.book); // keepsakes and sigils, kept across every world
 
     if (saved) {
       this._loadState(saved);
@@ -69,6 +93,16 @@ export class Game {
     this.fireflies = [];
     this.watchers = [];
     this.footprints = [];
+    this.hollow = null;
+    this.hollowProgress = {}; // hollow key -> chambers already opened
+    this.foundHollows = new Set(); // doorways noticed in this world
+    this.regions = new Set(); // named places already walked in this world
+    this.ringsLit = new Set();
+    this.guide = null; // a golden bird that knows the way to a hollow
+    this.guideWait = 25;
+    this.regionT = 0;
+    this.regionKey = '';
+    this.veil = 0;
   }
 
   _loadState(s) {
@@ -115,6 +149,17 @@ export class Game {
       this.visited = new Set(s.visited.slice(-3000).filter((k) => typeof k === 'string'));
     }
     if (s.palette === 'dmg' || s.palette === 'color') this.palette = s.palette;
+    const strings = (v) => (Array.isArray(v) ? v.filter((k) => typeof k === 'string') : []);
+    this.world.clearedHollows = new Set(strings(s.clearedHollows));
+    this.world._cache.clear();
+    this.foundHollows = new Set(strings(s.foundHollows));
+    this.regions = new Set(strings(s.regions));
+    this.ringsLit = new Set(strings(s.ringsLit));
+    if (s.hollowProgress && typeof s.hollowProgress === 'object') {
+      for (const [k, v] of Object.entries(s.hollowProgress)) {
+        if (Number.isInteger(v) && v > 0) this.hollowProgress[k] = v;
+      }
+    }
   }
 
   serialize() {
@@ -142,6 +187,12 @@ export class Game {
       dayTime: this.dayTime,
       visited: [...this.visited].slice(-3000),
       palette: this.palette,
+      clearedHollows: [...this.world.clearedHollows],
+      foundHollows: [...this.foundHollows],
+      regions: [...this.regions],
+      ringsLit: [...this.ringsLit],
+      hollowProgress: this.hollowProgress,
+      book: this.book,
     };
   }
 
@@ -196,6 +247,7 @@ export class Game {
   }
 
   currentBiome() {
+    if (this.hollow) return KIND_MOOD[this.hollow.kind] ?? BIOME.RUINS;
     return this.world.biomeAt(Math.floor(this.player.x), Math.floor(this.player.y));
   }
 
@@ -298,6 +350,7 @@ export class Game {
   // Kid-friendly smart context resolver: inspects the tile in front of the player
   // (plus immediate neighbors for forgiving touch targeting) and returns the best action.
   getContextAction() {
+    if (this.hollow) return this.hollow.action();
     if (this.glide || this.transition) return null;
     const px = Math.floor(this.player.x);
     const py = Math.floor(this.player.y);
@@ -339,6 +392,15 @@ export class Game {
       if (mt === MT.FIRE_COLD) {
         return { kind: 'light-fire', x: c.x, y: c.y, item: ITEM.LANTERN, label: 'Light', icon: 'flame' };
       }
+      if (mt === MT.HOLLOW || mt === MT.HOLLOW_LIT) {
+        return { kind: 'enter-hollow', x: c.x, y: c.y, item: null, label: 'Enter', icon: 'door' };
+      }
+      if (mt === MT.WELL) {
+        return { kind: 'enter-deep', x: c.x, y: c.y, item: null, label: 'Descend', icon: 'door' };
+      }
+      if (mt === MT.STATUE_HAND) {
+        return { kind: 'hand', x: c.x, y: c.y, item: null, label: 'Touch', icon: 'star' };
+      }
       if (cloakSelected) continue;
       if (mt === MT.BRAMBLE && c.direct) {
         return { kind: 'burn', x: c.x, y: c.y, item: ITEM.LANTERN, label: 'Burn', icon: 'flame' };
@@ -355,7 +417,7 @@ export class Game {
       if (!secondary && mt === MT.SHALLOW && this.items[ITEM.STONES]) {
         secondary = { kind: 'stepstone', x: c.x, y: c.y, item: ITEM.STONES, label: 'Stone', icon: 'stone' };
       }
-      if (!secondary && (mt === MT.FIRE_LIT || mt === MT.BEACON_LIT)) {
+      if (!secondary && (mt === MT.FIRE_LIT || mt === MT.BEACON_LIT || mt === MT.TABLE)) {
         secondary = { kind: 'sit', x: c.x, y: c.y, item: null, label: 'Rest', icon: 'rest' };
       }
     }
@@ -384,6 +446,7 @@ export class Game {
   }
 
   performAction(continuous = false) {
+    if (this.hollow) return continuous ? false : this.hollow.act();
     // Buffer glide input when Act is pressed mid-glide so players can chain glides seamlessly!
     if (this.glide) {
       this.glideBuffer = 0.24;
@@ -418,6 +481,7 @@ export class Game {
         this.warmth = 4.0;
         this._burstParticles(act.x + 0.5, act.y + 0.5, 16, 'fire');
         this.emit('fire-lit', { x: act.x, y: act.y });
+        this._checkRing(act.x, act.y);
         return true;
       }
       case 'light-beacon': {
@@ -478,6 +542,14 @@ export class Game {
         this.emit('glide', { dist });
         return true;
       }
+      case 'enter-hollow': {
+        const h = this.world.nearestHollow(act.x, act.y, (e) => e.x === act.x && e.y === act.y, 1);
+        return h ? this.enterHollow(h) : false;
+      }
+      case 'enter-deep':
+        return this.enterDeep();
+      case 'hand':
+        return this._touchHand(act.x, act.y);
       case 'sit': {
         this.sitting = true;
         this.warmth = Math.min(4, this.warmth + 0.8);
@@ -578,6 +650,12 @@ export class Game {
   update(dt, input = { mx: 0, my: 0, run: false, actHeld: false }) {
     const step = Math.min(0.05, Math.max(0, dt));
     this.time += step;
+    if (this.hollow) {
+      this.hollow.update(step, input);
+      if (this.hollow.over) this._leaveHollow();
+      return;
+    }
+    if (this.veil > 0) this.veil = Math.max(0, this.veil - step);
     if (this.actCooldown > 0) this.actCooldown = Math.max(0, this.actCooldown - step);
     if (this.glideBuffer > 0) this.glideBuffer = Math.max(0, this.glideBuffer - step);
     if (input.actHeld && this.glide) this.glideBuffer = 0.16;
@@ -616,14 +694,14 @@ export class Game {
     const wisp = this.world.nearestWisp(this.player.x, this.player.y);
     if (wisp && wisp.dist < 0.95) {
       this.world.collectedWisps.add(wisp.key);
-      if (this.stars < MAX_STARS) this.stars++;
+      this._addStar();
       this._burstParticles(wisp.x + 0.5, wisp.y + 0.5, 22, 'star');
       this.emit('wisp-collected', { stars: this.stars, x: wisp.x, y: wisp.y });
     }
 
     // 5. Day/night clock (passes faster when sitting near a fire)
     const nearFire = this.isNearWarmth();
-    const timeScale = (this.sitting && nearFire) ? 14 : 1;
+    const timeScale = (this.sitting && (nearFire || this._atTable())) ? 14 : 1;
     const prevDay = this.dayTime;
     this.dayTime = (this.dayTime + (step * timeScale) / DAY_DURATION_SEC) % 1;
     if (this.dayTime < prevDay) this.dayCount++;
@@ -653,6 +731,245 @@ export class Game {
     // 7. Ambient life (birds by day, fireflies & Watchers at night)
     this._updateAmbientLife(step, nearFire);
     this._updateParticles(step);
+    this._updateDiscovery(step);
+    this._updateGuide(step);
+  }
+
+  _addStar() {
+    if (this.stars < MAX_STARS) this.stars++;
+  }
+
+  _atTable() {
+    const px = Math.floor(this.player.x);
+    const py = Math.floor(this.player.y);
+    return [[0, -1], [0, 1], [-1, 0], [1, 0]].some(([ox, oy]) => this.world.mtAt(px + ox, py + oy) === MT.TABLE);
+  }
+
+  // --- Hollows ----------------------------------------------------------------
+
+  // How demanding a doorway's chambers are: gentle near home, stranger further out and later on.
+  hollowTier(h) {
+    return h.home ? 0 : Math.min(9, h.reach + this.worldNumber - 1);
+  }
+
+  _startRun(spec, options) {
+    this.walkTarget = null;
+    this.sitting = false;
+    this.guide = null;
+    this.hollow = new HollowRun(spec, { ...options, emit: (type, data) => this._onHollowEvent(type, data) });
+    this.emit('hollow-enter', { run: spec.type, name: spec.name, index: this.hollow.index });
+    return true;
+  }
+
+  enterHollow(h) {
+    this.foundHollows.add(h.key);
+    const spec = describeHollow({ key: h.key, seed: h.seed, biome: h.biome, home: h.home, tier: this.hollowTier(h) });
+    const cleared = this.world.clearedHollows.has(h.key);
+    return this._startRun(spec, { cleared, index: cleared ? 0 : this.hollowProgress[h.key] || 0 });
+  }
+
+  // Every well in every world opens on the same bottomless place, and it remembers your floor.
+  enterDeep() {
+    const { deep } = this.book;
+    const spec = { type: 'deep', key: 'deep', seed: deep.seed, name: 'The Deep' };
+    return this._startRun(spec, { index: deep.floor, claimed: deep.claimed });
+  }
+
+  enterDaily(date = localDate()) {
+    const { daily } = this.book;
+    if (daily.on !== date) {
+      daily.on = date;
+      daily.index = 0;
+    }
+    const cleared = daily.last === date;
+    return this._startRun(describeDaily(date), { cleared, index: cleared ? 0 : daily.index });
+  }
+
+  _onHollowEvent(type, data) {
+    const { book } = this;
+    if (type === 'room-solved') {
+      book.rooms++;
+    } else if (type === 'hollow-progress') {
+      if (data.run === 'hollow' && !this.world.clearedHollows.has(data.key)) {
+        this.hollowProgress[data.key] = data.index;
+      } else if (data.run === 'daily' && book.daily.last !== book.daily.on) {
+        book.daily.index = data.index;
+      } else if (data.run === 'deep') {
+        book.deep.floor = data.index;
+        book.deep.best = Math.max(book.deep.best, data.index);
+      }
+    } else if (type === 'hollow-relic') {
+      this._claimRelic(data);
+    }
+    this.emit(type, data);
+  }
+
+  _claimRelic(data) {
+    const { book } = this;
+    const { relic, spec } = data;
+    relic.w = this.worldNumber;
+    relic.at = data.run === 'deep' ? `The Deep, floor ${data.floor}` : spec.name;
+    if (data.run === 'hollow') {
+      this.world.markHollowCleared(spec.key);
+      delete this.hollowProgress[spec.key];
+      book.hollows++;
+      // A grand hollow teaches whichever of its arts is still missing from the book.
+      const kind = spec.kind === 'grand'
+        ? spec.rooms.map((r) => r.kind).find((k) => book.sigils[k] === 0)
+        : spec.kind;
+      if (KINDS.includes(kind)) {
+        book.sigils[kind]++;
+        if (book.sigils[kind] === 1) data.sigil = kind;
+      }
+    } else if (data.run === 'daily') {
+      finishDaily(book, spec.date);
+      data.streak = book.daily.streak;
+    } else {
+      book.deep.claimed = Math.max(book.deep.claimed, data.floor);
+    }
+    addRelic(book, relic);
+    this._addStar();
+    data.stars = this.stars;
+  }
+
+  _leaveHollow() {
+    const { type, spec } = this.hollow;
+    this.hollow = null;
+    this.veil = EMERGE_TIME;
+    this.idleSec = 0;
+    this.warmth = 4;
+    if (type === 'hollow') {
+      const h = this.world.hollowByKey(spec.key);
+      if (h) {
+        this.player.x = h.x + 0.5;
+        this.player.y = h.y + 1.5;
+        this.player.fx = 0;
+        this.player.fy = 1;
+        this.lastFire = { x: this.player.x, y: this.player.y };
+      }
+    }
+    this.emit('hollow-exit', { from: type });
+  }
+
+  get emergeDarkness() {
+    return this.veil / EMERGE_TIME;
+  }
+
+  // --- Things to come across ------------------------------------------------------
+
+  _updateDiscovery(dt) {
+    const px = Math.floor(this.player.x);
+    const py = Math.floor(this.player.y);
+    const h = this.world.nearestHollow(px, py, (e) => !this.foundHollows.has(e.key), 1);
+    if (h && h.dist < HOLLOW_NOTICE) {
+      this.foundHollows.add(h.key);
+      this.emit('hollow-found', { key: h.key });
+    }
+
+    // Lingering a moment in new country gives it a name.
+    const biome = this.world.biomeAt(px, py);
+    const key = `${px >> 6},${py >> 6},${biome}`;
+    if (key !== this.regionKey) {
+      this.regionKey = key;
+      this.regionT = 0;
+    }
+    this.regionT += dt;
+    if (this.regionT > 1.6 && !this.regions.has(key)) {
+      const name = placeName(this.world.seed, px >> 6, py >> 6, biome);
+      if (name) {
+        this.regions.add(key);
+        addPlace(this.book, name);
+        this.emit('place-found', { name });
+      }
+    }
+  }
+
+  // A golden bird sometimes offers to lead the way to an unfound doorway.
+  _summonGuide(target) {
+    const ang = worldBearing(this.player.x, this.player.y, target.x, target.y);
+    this.guide = {
+      x: this.player.x + Math.sin(ang) * 3,
+      y: this.player.y - Math.cos(ang) * 3,
+      tx: this.player.x + Math.sin(ang) * 3,
+      ty: this.player.y - Math.cos(ang) * 3,
+      flying: false,
+      flap: 0,
+      vx: Math.sin(ang),
+      key: target.key,
+      gx: target.x + 0.5,
+      gy: target.y + 2,
+    };
+    this.emit('guide-appears');
+  }
+
+  _updateGuide(dt) {
+    const p = this.player;
+    if (!this.guide) {
+      this.guideWait -= dt;
+      if (this.guideWait > 0 || this.nightAmount > 0.4) return;
+      this.guideWait = 40;
+      const h = this.world.nearestHollow(p.x, p.y, (e) => !this.foundHollows.has(e.key), 2);
+      if (h && h.dist > 12) this._summonGuide(h);
+      return;
+    }
+    const g = this.guide;
+    const away = Math.hypot(g.x - p.x, g.y - p.y);
+    if (g.flying) {
+      const dx = g.tx - g.x;
+      const dy = g.ty - g.y;
+      const d = Math.hypot(dx, dy);
+      const hop = Math.min(d, 9 * dt);
+      g.flap += dt * 15;
+      if (d < 0.15) g.flying = false;
+      else {
+        g.x += (dx / d) * hop;
+        g.y += (dy / d) * hop;
+        g.vx = dx;
+      }
+      return;
+    }
+    if (away > 26 || this.foundHollows.has(g.key)) {
+      this._burstParticles(g.x, g.y, 14, 'star');
+      this.guide = null;
+      this.guideWait = 75;
+      return;
+    }
+    if (away < 3.2) {
+      const dx = g.gx - g.x;
+      const dy = g.gy - g.y;
+      const d = Math.hypot(dx, dy);
+      const hop = Math.min(d, 6.5);
+      if (d < 0.5) return;
+      g.tx = g.x + (dx / d) * hop;
+      g.ty = g.y + (dy / d) * hop;
+      g.flying = true;
+      this.emit('guide-hop');
+    }
+  }
+
+  // Great stone hands remember where the doorways are.
+  _touchHand(x, y) {
+    const h = this.world.nearestHollow(x, y, (e) => !this.foundHollows.has(e.key), 3);
+    this._burstParticles(x + 0.5, y + 0.3, 18, 'star');
+    if (!h) {
+      this.emit('hand-points', { direction: null });
+      return true;
+    }
+    this.foundHollows.add(h.key);
+    const turn = worldBearing(x, y, h.x, h.y) / (Math.PI / 4);
+    this.emit('hand-points', { direction: COMPASS[((Math.round(turn) % 8) + 8) % 8], dist: Math.round(worldDist(x, y, h.x, h.y)) });
+    return true;
+  }
+
+  // Four fires around a standing stone, all burning: the stone gives up a star.
+  _checkRing(x, y) {
+    const ring = this.world.ringAt(x, y);
+    if (!ring || this.ringsLit.has(ring.key)) return;
+    if (ring.fires.some((f) => this.world.mtAt(f.x, f.y) === MT.FIRE_COLD)) return;
+    this.ringsLit.add(ring.key);
+    this._addStar();
+    this._burstParticles(ring.x + 0.5, ring.y + 0.2, 44, 'star');
+    this.emit('ring-lit', { stars: this.stars });
   }
 
   _updateGlide(step, input) {

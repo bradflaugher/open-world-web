@@ -42,7 +42,11 @@ export const MT = {
   HEART: 33,
   TABLE: 34,
   WELL: 35,
+  HOLLOW: 36, // a doorway down into a puzzle dungeon
+  HOLLOW_LIT: 37, // ...once its keepsake has been found
 };
+
+export const MT_COUNT = 38;
 
 export const MTF = {
   SOLID: 0x01,
@@ -55,7 +59,7 @@ export const MTF = {
   GLIDE: 0x80,
 };
 
-export const MT_FLAGS = new Uint8Array(36);
+export const MT_FLAGS = new Uint8Array(MT_COUNT);
 MT_FLAGS[MT.SEA] = MTF.SOLID | MTF.WATER | MTF.GLIDE;
 MT_FLAGS[MT.SEA_GLINT] = MTF.SOLID | MTF.WATER | MTF.GLIDE;
 MT_FLAGS[MT.SHALLOW] = MTF.SOLID | MTF.WATER | MTF.GLIDE | MTF.INTERACT;
@@ -78,7 +82,7 @@ MT_FLAGS[MT.MONOLITH] = MTF.SOLID;
 MT_FLAGS[MT.RUIN_WALL] = MTF.SOLID | MTF.GLIDE;
 MT_FLAGS[MT.RUIN_FLOOR] = 0;
 MT_FLAGS[MT.PILLAR] = MTF.SOLID;
-MT_FLAGS[MT.STATUE_HAND] = MTF.SOLID;
+MT_FLAGS[MT.STATUE_HAND] = MTF.SOLID | MTF.INTERACT;
 MT_FLAGS[MT.ROAD] = 0;
 MT_FLAGS[MT.BRAMBLE] = MTF.SOLID | MTF.INTERACT | MTF.GLIDE;
 MT_FLAGS[MT.FIRE_COLD] = MTF.SOLID | MTF.INTERACT;
@@ -90,8 +94,10 @@ MT_FLAGS[MT.BEACON_LIT] = MTF.SOLID | MTF.WARM | MTF.INTERACT;
 MT_FLAGS[MT.SHRINE] = MTF.SOLID | MTF.INTERACT;
 MT_FLAGS[MT.SHRINE_EMPTY] = MTF.SOLID;
 MT_FLAGS[MT.HEART] = MTF.SOLID | MTF.WARM | MTF.INTERACT;
-MT_FLAGS[MT.TABLE] = MTF.SOLID;
-MT_FLAGS[MT.WELL] = MTF.SOLID;
+MT_FLAGS[MT.TABLE] = MTF.SOLID | MTF.INTERACT;
+MT_FLAGS[MT.WELL] = MTF.SOLID | MTF.INTERACT;
+MT_FLAGS[MT.HOLLOW] = MTF.SOLID | MTF.INTERACT;
+MT_FLAGS[MT.HOLLOW_LIT] = MTF.SOLID | MTF.INTERACT;
 
 export const BIOME = {
   SEA: 0,
@@ -114,7 +120,8 @@ export const ITEM = {
 
 export const MAX_OLD_CAIRNS = 32;
 export const MAX_CAIRNS = 32;
-export const MAX_STARS = 28;
+export const MAX_STARS = 120;
+export const HOLLOW_CELL = 32; // one possible hollow per 32x32 tiles (divides the torus evenly)
 
 export function wrapCoord(v) {
   return v & WORLD_MASK;
@@ -189,6 +196,8 @@ export class World {
     this.mods = new Map(); // "x,y" -> mt
     this.cairns = []; // [{x, y}] ordered oldest -> newest
     this.collectedWisps = new Set(); // "cx,cy" chunk keys
+    this.clearedHollows = new Set(); // hollow keys whose keepsake has been found
+    this._hollows = new Map(); // "cx,cy" cell -> hollow | null
     this._cache = new Map();
     this._initLayout();
   }
@@ -240,6 +249,17 @@ export class World {
       ...this.beacons.map((b, i) => this._makeRoad(this.start, b, 10 + i)),
       this._makeRoad(this.start, this.heart, 20),
     ];
+
+    // The first hollow is always a short walk from the opening fire, on its own little path,
+    // midway between two of the great causeways.
+    const homeAng = baseAngle + Math.PI / 3;
+    this.homeHollow = this._makeHollow(
+      'home',
+      wrapCoord(sx + Math.round(Math.sin(homeAng) * 11)),
+      wrapCoord(sy - Math.round(Math.cos(homeAng) * 11)),
+      true,
+    );
+    this.roads.push(this._makeRoad(this.start, { x: this.homeHollow.x, y: wrapCoord(this.homeHollow.y + 3) }, 30));
 
     // Precompute old cairn lookup map (relative to start).
     this.oldCairnMap = new Map();
@@ -315,6 +335,128 @@ export class World {
     return { x: wx, y: wy, key };
   }
 
+  _makeHollow(key, x, y, home = false) {
+    const far = worldDist(this.start.x, this.start.y, x, y);
+    return {
+      key,
+      x,
+      y,
+      home,
+      biome: this.biomeAt(x, y),
+      seed: (Math.imul(hash2d(x, y, this.seed ^ 0x6601) + 1, 16777619) ^ Math.imul(x, 73856093)
+        ^ Math.imul(y, 19349663) ^ Math.imul(this.seed + 1, 83492791)) >>> 0,
+      reach: home ? 0 : Math.floor(far / 70) + (hash2d(x, y, this.seed ^ 0x6602) & 1),
+    };
+  }
+
+  // The hollow whose doorway stands in a 32x32 cell, or null. Endless: every world has millions.
+  hollowInCell(cx, cy) {
+    const cells = 0x10000 / HOLLOW_CELL;
+    const ix = ((cx % cells) + cells) % cells;
+    const iy = ((cy % cells) + cells) % cells;
+    const key = `${ix},${iy}`;
+    if (this._hollows.has(key)) return this._hollows.get(key);
+    let found = null;
+    if (hash2d(ix, iy, this.seed ^ 0x6611) < 190) {
+      const x = ix * HOLLOW_CELL + 6 + (hash2d(ix, iy, this.seed ^ 0x6622) % 20);
+      const y = iy * HOLLOW_CELL + 6 + (hash2d(ix, iy, this.seed ^ 0x6633) % 20);
+      const b = this.biomeAt(x, y);
+      const clearOf = (p, r) => worldDist(x, y, p.x, p.y) > r;
+      if (b !== BIOME.SEA && b !== BIOME.SHALLOW
+        && clearOf(this.start, 14) && clearOf(this.homeHollow, 14) && clearOf(this.heart, 13)
+        && this.beacons.every((p) => clearOf(p, 13))) {
+        found = this._makeHollow(key, x, y);
+      }
+    }
+    if (this._hollows.size > 4000) this._hollows.clear();
+    this._hollows.set(key, found);
+    return found;
+  }
+
+  hollowsNear(px, py, cells = 3) {
+    const bx = Math.floor(px / HOLLOW_CELL);
+    const by = Math.floor(py / HOLLOW_CELL);
+    const out = [this.homeHollow];
+    for (let dy = -cells; dy <= cells; dy++) {
+      for (let dx = -cells; dx <= cells; dx++) {
+        const h = this.hollowInCell(bx + dx, by + dy);
+        if (h) out.push(h);
+      }
+    }
+    return out;
+  }
+
+  nearestHollow(px, py, accept = () => true, cells = 2) {
+    let best = null;
+    let bestDist = Infinity;
+    for (const h of this.hollowsNear(px, py, cells)) {
+      const d = worldDist(px, py, h.x, h.y);
+      if (d < bestDist && accept(h)) {
+        bestDist = d;
+        best = h;
+      }
+    }
+    return best ? { ...best, dist: bestDist } : null;
+  }
+
+  hollowByKey(key) {
+    if (key === 'home') return this.homeHollow;
+    const [cx, cy] = key.split(',').map(Number);
+    return Number.isInteger(cx) && Number.isInteger(cy) ? this.hollowInCell(cx, cy) : null;
+  }
+
+  markHollowCleared(key) {
+    this.clearedHollows.add(key);
+    this._cache.clear();
+  }
+
+  // The doorway itself: a stone facade in a small clearing, its torches lit once cleared.
+  _hollowPieceAt(h, wx, wy) {
+    const dx = wrapDelta(h.x, wx);
+    const dy = wrapDelta(h.y, wy);
+    if (Math.abs(dx) > 3 || dy < -2 || dy > 3) return -1;
+    const lit = this.clearedHollows.has(h.key);
+    if (dx === 0 && dy === 0) return lit ? MT.HOLLOW_LIT : MT.HOLLOW;
+    if (Math.abs(dx) <= 1 && dy <= 0 && dy >= -1) return MT.RUIN_WALL;
+    if (Math.abs(dx) <= 1 && dy >= 1 && dy <= 2) return MT.RUIN_FLOOR;
+    if (Math.abs(dx) === 2 && dy === 1) return lit ? MT.FIRE_LIT : MT.PILLAR;
+    // Open ground all round, in keeping with the land it stands in.
+    switch (this.biomeAt(wx, wy)) {
+      case BIOME.TUNDRA: return MT.SNOW;
+      case BIOME.DESERT: return MT.DUNE;
+      case BIOME.ASH:
+      case BIOME.ROCK: return MT.ASH;
+      case BIOME.RUINS: return MT.RUIN_FLOOR;
+      case BIOME.SHORE:
+      case BIOME.SHALLOW:
+      case BIOME.SEA: return MT.SAND;
+      default: return this.detail(wx, wy) < 40 ? MT.FLOWERS : MT.GRASS;
+    }
+  }
+
+  // One small landmark per 16x16 cell, or null.
+  poiInCell(cx, cy) {
+    const roll = hash2d(cx, cy, this.seed ^ 0x5533);
+    const type = roll < 75 ? 'fire' : roll < 115 ? 'ruin' : roll < 135 ? 'table' : roll < 155 ? 'well'
+      : roll < 170 ? 'hand' : roll < 186 ? 'ring' : null;
+    if (!type) return null;
+    return {
+      type,
+      key: `${cx},${cy}`,
+      x: (cx << 4) + 4 + (hash2d(cx, cy, this.seed ^ 0x5511) % 8),
+      y: (cy << 4) + 4 + (hash2d(cx, cy, this.seed ^ 0x5522) % 8),
+    };
+  }
+
+  // The four fires of the stone ring that (x, y) belongs to, or null.
+  ringAt(x, y) {
+    const p = this.poiInCell(wrapCoord(x) >> 4, wrapCoord(y) >> 4);
+    if (!p || p.type !== 'ring') return null;
+    const fires = [[-2, 0], [2, 0], [0, -2], [0, 2]].map(([ox, oy]) => ({ x: p.x + ox, y: p.y + oy }));
+    if (!fires.some((f) => f.x === wrapCoord(x) && f.y === wrapCoord(y))) return null;
+    return { ...p, fires };
+  }
+
   nearestWisp(px, py) {
     const baseCx = Math.floor(px / 24);
     const baseCy = Math.floor(py / 24);
@@ -340,6 +482,7 @@ export class World {
     const sdy = wrapDelta(this.start.y, wy);
     const sd2 = sdx * sdx + sdy * sdy;
     if (sdx === 0 && sdy === 0) return MT.FIRE_COLD;
+    if (sdx === -3 && sdy === -1) return MT.WELL; // the way down to the Deep is always close to home
     if (sd2 <= 10) return sd2 <= 4 ? MT.GRASS : (this.detail(wx, wy) < 40 ? MT.FLOWERS : MT.GRASS);
 
     // 2. Three Beacons with their distinct gate rings:
@@ -377,6 +520,15 @@ export class World {
       const hd = Math.hypot(hdx, hdy);
       if (hd <= 3.8) return MT.RUIN_FLOOR;
       return MT.FLOWERS;
+    }
+
+    // 3b. Hollows: doorways down into the puzzle dungeons.
+    const home = this._hollowPieceAt(this.homeHollow, wx, wy);
+    if (home >= 0) return home;
+    const hollow = this.hollowInCell(Math.floor(wx / HOLLOW_CELL), Math.floor(wy / HOLLOW_CELL));
+    if (hollow) {
+      const piece = this._hollowPieceAt(hollow, wx, wy);
+      if (piece >= 0) return piece;
     }
 
     // 4. Ancient cairns carried over from previous worlds.
@@ -426,6 +578,11 @@ export class World {
         } else if (roll < 170) {
           // Enormous statue hand emerging from the earth
           if (pdx === 0 && pdy === 0) return MT.STATUE_HAND;
+        } else if (roll < 186) {
+          // A ring of four cold fires around a standing stone: light them all and see
+          if (pdx === 0 && pdy === 0) return MT.MONOLITH;
+          if (Math.abs(pdx) + Math.abs(pdy) === 2 && (pdx === 0 || pdy === 0)) return MT.FIRE_COLD;
+          return MT.GRASS;
         }
       }
     }
