@@ -59,12 +59,14 @@ jobs:
           npm test
 
       # Two steps, so no page ever asks for code that has not arrived: first the new code beside the
-      # previous page, then, once every file is confirmed live, the new page.
+      # page that is live now, then, once every file is confirmed live, the new page.
       - name: Build
         if: steps.latest.outputs.deploy == 'true'
         run: |
-          python3 scripts/build_site.py _site
-          python3 scripts/build_site.py _site_code --page HEAD^
+          LIVE="$(python3 scripts/check_live.py commit https://open-world.win "$(git rev-parse HEAD^)")"
+          echo "Live now: $LIVE"
+          python3 scripts/build_site.py _site --keep "$LIVE"
+          python3 scripts/build_site.py _site_code --page "$LIVE"
 
       - name: Publish the new code
         if: steps.latest.outputs.deploy == 'true'
