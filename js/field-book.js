@@ -1,8 +1,10 @@
-// The Field Book page: sigils and dyes, keepsakes, and the names of places walked.
+// The Field Book page: flair to wear, keepsakes, and the names of places walked.
 
 import { KINDS } from './rooms.js';
-import { DYES, KIND_LABEL, RARITY, relicGlyph } from './names.js';
-import { currentStreak, localDate } from './book.js';
+import { KIND_LABEL, RARITY, relicGlyph } from './names.js';
+import { currentStreak, isWorn, localDate, toggleFlair } from './book.js';
+import { maskView } from './masks.js';
+import { FLAIR, PALS, PRINTS, SLOTS, SLOT_LABEL, drawFlair } from './flair.js';
 import { createPixelIcon } from './hud-icons.js';
 
 const PAGE = 24;
@@ -38,7 +40,32 @@ function el(tag, className, text) {
   return node;
 }
 
-export function renderBook(root, game, { onDye }) {
+// A picture of one piece of flair, for the book and for the moment it is found.
+export function flairIcon(kind, dmg) {
+  const { slot, art, rgb } = FLAIR[kind];
+  const ink = dmg ? (slot === 'mask' ? [[224, 248, 208], [136, 192, 112], [136, 192, 112], [52, 104, 86]] : [[136, 192, 112], [52, 104, 86]]) : rgb;
+  if (slot === 'cloak') {
+    const icon = createPixelIcon('cloakDye', 24);
+    icon.style.setProperty('--dye', `rgb(${ink[0]})`);
+    icon.style.setProperty('--dye-dk', `rgb(${ink[1]})`);
+    return icon;
+  }
+  const rows = slot === 'mask' ? maskView(art) : slot === 'pal' ? PALS[art][0] : PRINTS[art];
+  const w = Math.max(...rows.map((r) => r.length));
+  const canvas = el('canvas', 'flair-art');
+  canvas.width = 14;
+  canvas.height = 14;
+  canvas.setAttribute('aria-hidden', 'true');
+  const ctx = canvas.getContext('2d');
+  const put = (x, y, pw, ph, c) => {
+    ctx.fillStyle = `rgb(${c})`;
+    ctx.fillRect(x, y, pw, ph);
+  };
+  drawFlair(put, rows, ink, (14 - w) >> 1, (14 - rows.length) >> 1, dmg ? { ink: [8, 24, 32], light: [224, 248, 208] } : {});
+  return canvas;
+}
+
+export function renderBook(root, game, { onWear, portrait }) {
   const { book } = game;
   const dmg = game.palette === 'dmg';
   const focused = document.activeElement?.dataset?.sigil || document.activeElement?.dataset?.page;
@@ -58,30 +85,42 @@ export function renderBook(root, game, { onDye }) {
   }
   root.append(stats);
 
-  const have = KINDS.filter((k) => book.sigils[k] > 0).length;
-  root.append(el('h3', '', `Sigils ${have}/${KINDS.length}`));
-  const sigils = el('div', 'sigils');
-  for (const kind of KINDS) {
-    const got = book.sigils[kind] > 0;
-    const btn = el('button', `sigil${got ? ' got' : ''}${book.dye === kind ? ' worn' : ''}`);
-    btn.type = 'button';
-    btn.dataset.sigil = kind;
-    btn.disabled = !got;
-    const [mid, dark] = DYES[kind].rgb;
-    if (got) btn.style.setProperty('--dye', dmg ? '#88c070' : `rgb(${mid})`);
-    if (got) btn.style.setProperty('--dye-dk', dmg ? '#081820' : `rgb(${dark})`);
-    btn.setAttribute('aria-label', got ? `${KIND_LABEL[kind][0]} sigil: ${book.dye === kind ? 'take off' : 'wear'} the ${DYES[kind].name} cloak` : `${KIND_LABEL[kind][0]} sigil, not found yet`);
-    if (got) btn.setAttribute('aria-pressed', String(book.dye === kind));
-    btn.append(createPixelIcon(got ? 'cloakDye' : 'unknown', 24), el('span', '', KIND_LABEL[kind][0]));
-    btn.addEventListener('click', () => {
-      book.dye = book.dye === kind ? null : kind;
-      onDye();
-      renderBook(root, game, { onDye });
-    });
-    sigils.append(btn);
+  const have = KINDS.filter((k) => book.sigils[k] > 0);
+  root.append(el('h3', '', `Flair ${have.length}/${KINDS.length}`));
+  root.append(el('p', 'book-note', have.length
+    ? 'Tap a piece to wear it. None of it does anything. It is just nice.'
+    : 'Every kind of puzzle has its own small thing to wear. Finish a hollow to keep what you solved in it.'));
+  if (have.length) {
+    const mirror = el('canvas', 'looking-glass');
+    mirror.setAttribute('role', 'img');
+    mirror.setAttribute('aria-label', `The Wanderer in ${SLOTS.filter((s) => book.wear[s]).map((s) => FLAIR[book.wear[s]].name).join(', ') || 'a plain cloak'}`);
+    portrait(mirror);
+    root.append(mirror);
   }
-  root.append(sigils);
-  root.append(el('p', 'book-note', have ? 'Tap a sigil to dye your cloak.' : 'Finish a hollow to earn its sigil and a dye for your cloak.'));
+  for (const slot of SLOTS) {
+    const kinds = KINDS.filter((k) => FLAIR[k].slot === slot);
+    const got = kinds.filter((k) => book.sigils[k] > 0);
+    root.append(el('h4', '', `${SLOT_LABEL[slot]} ${got.length}/${kinds.length}`));
+    if (!got.length) continue;
+    const grid = el('div', 'sigils');
+    for (const kind of got) {
+      const worn = isWorn(book, kind);
+      const { name } = FLAIR[kind];
+      const btn = el('button', `sigil got${worn ? ' worn' : ''}`);
+      btn.type = 'button';
+      btn.dataset.sigil = kind;
+      btn.setAttribute('aria-label', `${name}, from ${KIND_LABEL[kind][0]}: ${worn ? 'take off' : 'wear'}`);
+      btn.setAttribute('aria-pressed', String(worn));
+      btn.append(flairIcon(kind, dmg), el('span', '', name));
+      btn.addEventListener('click', () => {
+        toggleFlair(book, kind);
+        onWear();
+        renderBook(root, game, { onWear, portrait });
+      });
+      grid.append(btn);
+    }
+    root.append(grid);
+  }
 
   root.append(el('h3', '', `Keepsakes ${book.found}`));
   if (!book.relics.length) root.append(el('p', 'book-note', 'Every hollow has something left in it for you.'));
@@ -110,7 +149,7 @@ export function renderBook(root, game, { onDye }) {
       b.disabled = page + step < 0 || page + step >= pages;
       b.addEventListener('click', () => {
         page += step;
-        renderBook(root, game, { onDye });
+        renderBook(root, game, { onWear, portrait });
       });
       nav.append(b);
       if (step < 0) nav.append(el('span', '', `${page + 1} / ${pages}`));

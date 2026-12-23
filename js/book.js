@@ -1,7 +1,7 @@
 // The Field Book: everything the Wanderer keeps from world to world (pure ES module, no DOM).
 
 import { KINDS } from './rooms.js';
-import { DYES } from './names.js';
+import { FLAIR, SLOTS, emptyWear } from './flair.js';
 
 export const MAX_RELICS = 400;
 const MAX_PLACES = 60;
@@ -16,11 +16,18 @@ export function createBook(saved = null) {
     .filter((r) => r && typeof r.n === 'string' && Number.isFinite(r.s))
     .map((r) => ({ s: r.s >>> 0, n: r.n.slice(0, 120), r: Math.min(3, count(r.r)), k: String(r.k || ''), p: r.p ? 1 : 0, w: count(r.w), at: String(r.at || '').slice(0, 80) }))
     .slice(-MAX_RELICS);
+  // Early books only knew about dyes.
+  const wear = emptyWear();
+  for (const slot of SLOTS) {
+    const k = s.wear?.[slot] ?? (slot === 'cloak' ? s.dye : null);
+    if (KINDS.includes(k) && sigils[k] > 0 && FLAIR[k].slot === slot) wear[slot] = k;
+  }
   const book = {
     relics,
     found: Math.max(relics.length, count(s.found)),
     sigils,
-    dye: DYES[s.dye] && sigils[s.dye] > 0 ? s.dye : null,
+    pending: (Array.isArray(s.pending) ? s.pending : []).filter((k) => KINDS.includes(k)),
+    wear,
     deep: {
       seed: Number.isFinite(s.deep?.seed) ? s.deep.seed >>> 0 : Math.floor(Math.random() * 0xffffffff) >>> 0,
       floor: count(s.deep?.floor),
@@ -51,6 +58,33 @@ export function addRelic(book, relic) {
     for (let i = 1; i < book.relics.length - 1; i++) if (book.relics[i].r < book.relics[drop].r) drop = i;
     book.relics.splice(drop, 1);
   }
+}
+
+// Solving any chamber, anywhere, puts its flair in your pocket until the end of the run.
+export function learn(book, kind) {
+  if (KINDS.includes(kind) && !book.pending.includes(kind)) book.pending.push(kind);
+}
+
+// Empties the pocket into the book. Returns the kinds whose flair is new, and puts on
+// anything there was no equivalent of before.
+export function claimFlair(book) {
+  const fresh = [];
+  for (const kind of book.pending) {
+    if (book.sigils[kind]++ > 0) continue;
+    fresh.push(kind);
+    const { slot } = FLAIR[kind];
+    if (!book.wear[slot]) book.wear[slot] = kind;
+  }
+  book.pending = [];
+  return fresh;
+}
+
+export const isWorn = (book, kind) => book.wear[FLAIR[kind].slot] === kind;
+
+export function toggleFlair(book, kind) {
+  if (!(book.sigils[kind] > 0)) return;
+  const { slot } = FLAIR[kind];
+  book.wear[slot] = book.wear[slot] === kind ? null : kind;
 }
 
 export function addPlace(book, name) {

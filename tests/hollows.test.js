@@ -4,8 +4,9 @@ import { World, MT, MTF, MT_FLAGS, worldDist } from '../js/world.js';
 import { Game } from '../js/game.js';
 import { deepRoom, describeHollow, directionFrom, dailySeed } from '../js/hollows.js';
 import { KIND, KINDS, SANCTUM, RULES, neighbor } from '../js/rooms.js';
-import { createBook, addRelic, finishDaily, currentStreak, MAX_RELICS } from '../js/book.js';
-import { hollowName, makeRelic, relicGlyph, DYES } from '../js/names.js';
+import { createBook, addRelic, finishDaily, currentStreak, toggleFlair, MAX_RELICS } from '../js/book.js';
+import { hollowName, makeRelic, relicGlyph } from '../js/names.js';
+import { FLAIR, SLOTS } from '../js/flair.js';
 
 const DT = 1 / 60;
 const VEC = [[0, -1], [1, 0], [0, 1], [-1, 0]];
@@ -123,7 +124,7 @@ test('a whole hollow can be entered, solved, and left with a keepsake, a star an
 
 test('the Deep remembers its floor, rests every fifth, and never deals the same art twice running', () => {
   const kinds = [];
-  for (let f = 1; f <= 200; f++) {
+  for (let f = 1; f <= 600; f++) {
     const r = deepRoom(99, f);
     if (f % 5 === 0) assert.equal(r.kind, SANCTUM);
     else kinds.push(r.kind);
@@ -231,13 +232,13 @@ test('rolling between two arrow keys turns once and never sneaks in an extra ste
 
 test('hollow descriptions scale with distance and always end in a sanctum', () => {
   const kinds = new Set();
-  for (let s = 0; s < 400; s++) {
+  for (let s = 0; s < 6000; s++) {
     const d = describeHollow({ key: 'k', seed: s * 7717, biome: s % 10, tier: s % 10 });
     kinds.add(d.kind);
     assert.equal(d.rooms[d.rooms.length - 1].kind, SANCTUM);
     assert.ok(d.rooms.length >= 3 && d.rooms.length <= 6);
   }
-  assert.equal(kinds.size, KINDS.length + 1, 'all nine arts and the grand hollows');
+  assert.equal(kinds.size, KINDS.length + 1, 'every art and the grand hollows');
 });
 
 test('old saves load, and the book survives a brand-new world', () => {
@@ -257,7 +258,12 @@ test('old saves load, and the book survives a brand-new world', () => {
   // Damaged book data never stops the game from starting.
   const odd = new Game({ seed: 3, book: { relics: [null, { n: 5 }, 'x'], sigils: { ice: -4 }, dye: 'ice', deep: 7, daily: null } });
   assert.equal(odd.book.relics.length, 0);
-  assert.equal(odd.book.dye, null);
+  assert.equal(odd.book.wear.cloak, null);
+
+  // A cloak dyed before there was any other flair is still being worn.
+  const dyed = new Game({ seed: 3, book: { sigils: { ice: 2 }, dye: 'ice' } });
+  assert.equal(dyed.book.wear.cloak, 'ice');
+  assert.deepEqual(new Game(JSON.parse(JSON.stringify(dyed.serialize()))).book.wear, dyed.book.wear);
 });
 
 test('keepsakes: names and portraits are endless, stable, and capped without losing the fabled', () => {
@@ -267,7 +273,7 @@ test('keepsakes: names and portraits are endless, stable, and capped without los
   assert.deepEqual(relicGlyph(42), relicGlyph(42));
   assert.notDeepEqual(relicGlyph(42), relicGlyph(43));
   for (const k of KINDS) {
-    assert.ok(DYES[k]);
+    assert.ok(SLOTS.includes(FLAIR[k]?.slot), `${k} has something to wear`);
     assert.ok(hollowName(7, k).length > 4);
   }
   const b = createBook();
@@ -355,4 +361,57 @@ test('Reset is offered for changes that leave no undo step, such as a half-playe
   assert.equal(run.reset(), true);
   assert.equal(run.state.k, 0);
   assert.equal(run.canReset, false);
+});
+
+test('no chamber can hold you: the way out is always open and leaves you where you came in', () => {
+  for (const kind of KINDS) {
+    const g = new Game({ seed: 5 });
+    const { items } = JSON.parse(JSON.stringify(g.serialize()));
+    const at = [g.player.x, g.player.y];
+    g._startRun({ type: 'hollow', key: 'x', seed: 1, name: 'x', kind, rooms: [{ kind, tier: 2, seed: 9 }] }, {});
+    settle(g, 0.8);
+    for (const d of [0, 1, 0, 3, 0]) push(g, d); // wander about without a thought
+    g.hollow.leave();
+    settle(g);
+    assert.equal(g.hollow, null, kind);
+    assert.ok(Math.hypot(g.player.x - at[0], g.player.y - at[1]) < 2, kind);
+    assert.deepEqual(g.serialize().items, items, 'borrowed skills stay behind');
+  }
+});
+
+test('flair arrives with the keepsake, is worn at once if the slot is empty, and can be swapped', () => {
+  const g = new Game({ seed: 5 });
+  g._startRun({
+    type: 'hollow', key: 'home', seed: 1, name: 'x', kind: 'keys', rooms: [{ kind: 'keys', tier: 0, seed: 1 }, { kind: 'bridges', tier: 0, seed: 1 }, { kind: 'switches', tier: 0, seed: 1 }, { kind: SANCTUM, tier: 0, seed: 1 }],
+  }, {});
+  settle(g, 0.8);
+  playChamber(g);
+  assert.equal(g.book.sigils.keys, 0, 'not until the hollow is finished');
+  const again = new Game(JSON.parse(JSON.stringify(g.serialize())));
+  assert.deepEqual(again.book.pending, ['keys'], 'and never forgotten on the way');
+  while (g.hollow) playChamber(g);
+  assert.deepEqual(g.book.wear, { cloak: null, mask: 'keys', trail: 'bridges', pal: null });
+  toggleFlair(g.book, 'switches');
+  assert.equal(g.book.wear.mask, 'switches');
+  toggleFlair(g.book, 'switches');
+  assert.equal(g.book.wear.mask, null);
+  toggleFlair(g.book, 'ice');
+  assert.equal(g.book.wear.cloak, null, 'only what has been earned');
+});
+
+test('a tap in a leaning room leans, even where the stair is; elsewhere the stair still leads out', () => {
+  const start = (kind) => {
+    const g = new Game({ seed: 5 });
+    g._startRun({ type: 'hollow', key: 'x', seed: 1, name: 'x', kind, rooms: [{ kind, tier: 1, seed: 50 }] }, {});
+    settle(g, 0.8);
+    return g;
+  };
+  const lean = start('tilt');
+  RULES.tilt.move(lean.hollow.room, lean.hollow.state, 2) && lean.hollow.tap(lean.hollow.room.entry);
+  settle(lean, 1.6);
+  assert.ok(lean.hollow, 'still inside');
+  const plain = start('keys');
+  plain.hollow.tap(plain.hollow.room.entry);
+  settle(plain, 1.6);
+  assert.equal(plain.hollow, null);
 });

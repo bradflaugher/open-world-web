@@ -1,7 +1,7 @@
 // Endless names and keepsakes, all derived from seeds (pure ES module, no DOM).
 
 import { mulberry32, BIOME } from './world.js';
-import { KIND } from './rooms.js';
+import { KIND, KINDS, RULES } from './rooms.js';
 
 const pick = (rng, arr) => arr[Math.floor(rng() * arr.length)];
 
@@ -21,6 +21,9 @@ const HOLLOW_NOUN = {
   [KIND.CHANNELS]: ['Cistern', 'Aqueduct', 'Waterworks', 'Fountain Court', 'Spring'],
   [KIND.TWIN]: ['Reflection', 'Double Room', 'Looking-Glass', 'Shadow Hall', 'Pair of Rooms'],
   [KIND.TIDES]: ['Lock', 'Tide Mill', 'Floodgate', 'Harbour', 'Sluice'],
+  trail: ['Passage', 'Winding Way', 'Crossing', 'Long Walk', 'Garden Path', 'Undercroft', 'Stair', 'Gallery'],
+  tablet: ['Tablet Room', 'Study', 'Counting Room', 'Almanac', 'Library', 'Schoolroom', 'Chart Room', 'Scriptorium'],
+  machine: ['Workshop', 'Engine House', 'Toyroom', 'Clockhouse', 'Laboratory', 'Playroom', 'Mill', 'Cabinet'],
   grand: ['Cathedral', 'Observatory', 'Archive', 'Museum', 'Conservatory'],
 };
 
@@ -32,7 +35,7 @@ const HOLLOW_OF = [
 
 export function hollowName(seed, kind) {
   const rng = mulberry32((seed ^ 0x6a11) >>> 0);
-  const noun = pick(rng, HOLLOW_NOUN[kind] || HOLLOW_NOUN.grand);
+  const noun = pick(rng, HOLLOW_NOUN[kind] || HOLLOW_NOUN[RULES[kind]?.family] || HOLLOW_NOUN.grand);
   const r = rng();
   if (r < 0.55) return `The ${pick(rng, HOLLOW_ADJ)} ${noun}`;
   if (r < 0.85) return `${noun} of ${pick(rng, HOLLOW_OF)}`;
@@ -125,19 +128,6 @@ export function relicGlyph(seed) {
   return out;
 }
 
-// Collecting a kind's sigil unlocks a dye for the Wanderer's cloak: [mid, dark] sprite colours.
-export const DYES = {
-  [KIND.STONES]: { name: 'Slate', rgb: [[142, 132, 120], [48, 42, 40]] },
-  [KIND.ICE]: { name: 'Frost', rgb: [[132, 190, 214], [30, 60, 92]] },
-  [KIND.MIRRORS]: { name: 'Sunlight', rgb: [[232, 178, 72], [96, 54, 20]] },
-  [KIND.BRAZIERS]: { name: 'Ember', rgb: [[222, 98, 58], [92, 26, 24]] },
-  [KIND.FOOTFALL]: { name: 'Meadow', rgb: [[120, 164, 84], [32, 58, 36]] },
-  [KIND.CHIMES]: { name: 'Heather', rgb: [[168, 128, 190], [58, 36, 84]] },
-  [KIND.CHANNELS]: { name: 'Deepwater', rgb: [[74, 134, 176], [18, 40, 80]] },
-  [KIND.TWIN]: { name: 'Shadow', rgb: [[92, 92, 112], [12, 12, 22]] },
-  [KIND.TIDES]: { name: 'Lagoon', rgb: [[86, 176, 160], [18, 66, 72]] },
-};
-
 export const KIND_LABEL = {
   [KIND.STONES]: ['Stones', 'Push the boulders onto the plates'],
   [KIND.ICE]: ['Ice', 'Slide to the door'],
@@ -150,3 +140,4 @@ export const KIND_LABEL = {
   [KIND.TIDES]: ['Tides', 'Pull the levers to part the water'],
   sanctum: ['Sanctum', 'Something was left here for you'],
 };
+for (const k of KINDS) KIND_LABEL[k] ||= [RULES[k].label, RULES[k].rule];

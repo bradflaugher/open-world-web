@@ -32,7 +32,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 HASH_LEN = 8
-MAX_JS_PASSES = 6
+MAX_JS_PASSES = 40  # one per level of the import graph, with room to spare
 
 FINGERPRINTED_LINK_RELS = frozenset(
     {
@@ -143,8 +143,8 @@ def stamp_js_graph(site_root: Path) -> int:
                 changed = True
                 total_updates += 1
         if not changed:
-            break
-    return total_updates
+            return total_updates
+    raise RuntimeError("JS import graph never settled; is there an import cycle?")
 
 
 def stamp_manifests(site_root: Path) -> int:
