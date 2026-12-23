@@ -26,7 +26,7 @@ The land hints at what is below: ice under the tundra, mirrors under the desert,
 
 - **Undo, Reset and Hint** are always there and cost nothing. Hints are solved live from wherever you are, and will tell you if you have painted yourself into a corner.
 - **The Deep:** every well in every world opens on the same bottomless stair. It remembers your floor.
-- **Daily Hollow:** three chambers, the same for everyone, new each day.
+- **Daily Hollow:** three chambers, the same for everyone, new each day. Finish it to share a spoiler-free note; `open-world.win/#daily` opens straight into it.
 - **Field Book:** keepsakes with their own names and pixel portraits, flair, and the names of places you have walked. It stays with you from world to world.
 
 - **Flair:** every kind of puzzle has its own small thing to wear: 25 cloaks to change your colours, 35 masks for a face nobody has ever seen, footprints that trail behind you, and companions that trot alongside. A kitsune. A plague doctor. A duck on a string. None of it does anything. It is just nice.
@@ -42,10 +42,10 @@ The land hints at what is below: ice under the tundra, mirrors under the desert,
 
 | | Touch | Keyboard | Controller |
 |---|---|---|---|
-| Walk | Drag anywhere, or tap where to go | WASD / Arrows (Shift to run) | Left stick / D-Pad |
-| Act | The glowing button, or tap the thing itself. Tablets and machines answer a tap from anywhere | Space / Enter | A |
+| Walk | Drag anywhere, or tap where to go. In a hollow, one swipe is one step | WASD / Arrows (Shift to run) | Left stick / D-Pad |
+| Act | The glowing button, or tap the thing itself. Tablets and machines answer a tap from anywhere: slide to aim, lift to press | Space / Enter | A |
 | Items | Tap | Q / E | LB / RB |
-| Undo · Reset · Hint | Buttons, inside a hollow | Z · R · H | B · X · Y |
+| Undo · Reset · Hint | Buttons, inside a hollow (hold Undo to rewind) | Z · R · H | B · X · Y |
 | Map · Field Book | Map button | M · J | Y or Select, then LB / RB |
 
 ## Running locally

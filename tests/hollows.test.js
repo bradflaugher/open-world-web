@@ -7,6 +7,8 @@ import { KIND, KINDS, SANCTUM, RULES, neighbor } from '../js/rooms.js';
 import { createBook, addRelic, finishDaily, currentStreak, toggleFlair, MAX_RELICS } from '../js/book.js';
 import { hollowName, makeRelic, relicGlyph } from '../js/names.js';
 import { FLAIR, SLOTS } from '../js/flair.js';
+import { dailyNote } from '../js/share.js';
+import { swipeDir, trail } from '../js/touch.js';
 
 const DT = 1 / 60;
 const VEC = [[0, -1], [1, 0], [0, 1], [-1, 0]];
@@ -414,4 +416,65 @@ test('a tap in a leaning room leans, even where the stair is; elsewhere the stai
   plain.hollow.tap(plain.hollow.room.entry);
   settle(plain, 1.6);
   assert.equal(plain.hollow, null);
+});
+
+test('touching yourself while facing the stair never walks you out', () => {
+  for (const kind of KINDS) {
+    const g = new Game({ seed: 5 });
+    g._startRun({ type: 'hollow', key: 'x', seed: 1, name: 'x', kind, rooms: [{ kind, tier: 2, seed: 9 }, { kind: SANCTUM, tier: 0, seed: 1 }] }, {});
+    settle(g, 1.1);
+    g.hollow.facing = 2; // turned back toward the way out
+    const run = g.hollow;
+    run.tap(run.state.p);
+    settle(g, 1.1);
+    assert.equal(g.hollow, run, `${kind} left the chamber`);
+  }
+});
+
+test('a swipe is one tile even when the thumb lingers, and a held one keeps walking', () => {
+  const g = new Game({ seed: 5 });
+  g._startRun({ type: 'hollow', key: 'x', seed: 1, name: 'x', kind: 'fill', rooms: [{ kind: SANCTUM, tier: 0, seed: 1 }] }, {});
+  settle(g, 1.1);
+  const run = g.hollow;
+  const { p } = run.state;
+  for (let t = 0; t < 0.3; t += DT) g.update(DT, { my: -1, mx: 0, swipe: true });
+  settle(g, 0.4);
+  assert.equal(run.state.p, p - run.room.w);
+  for (let t = 0; t < 0.6; t += DT) g.update(DT, { my: 1, mx: 0, swipe: true });
+  settle(g, 0.4);
+  assert.ok(run.state.p >= p);
+});
+
+test('a thumb near the diagonal keeps its direction, and the stick trails behind it', () => {
+  assert.equal(swipeDir(10, 2), 1);
+  assert.equal(swipeDir(-10, 11, 3), 3);
+  assert.equal(swipeDir(-10, 14, 3), 2);
+  assert.equal(swipeDir(11, -10, 0), 0);
+  assert.equal(swipeDir(14, -10, 0), 1);
+  assert.deepEqual(trail(0, 0, 100, 0, 30), [70, 0]);
+  assert.deepEqual(trail(0, 0, 10, 0, 30), [0, 0]);
+});
+
+test('the daily note counts hints by chamber, survives a save, and a replay leaves it alone', () => {
+  let g = new Game({ seed: 3 });
+  g.enterDaily('2026-12-23');
+  for (let t = 0; t < 70; t++) g.update(1 / 60, {});
+  assert.ok(g.hollow.showHint());
+  g = new Game(JSON.parse(JSON.stringify(g.serialize())));
+  assert.deepEqual(g.book.daily.hints, [1, 0, 0]);
+  g.book.daily.last = '2026-12-23';
+  g.enterDaily('2026-12-23');
+  for (let t = 0; t < 70; t++) g.update(1 / 60, {});
+  g.hollow.showHint();
+  assert.deepEqual(g.book.daily.hints, [1, 0, 0]);
+  const note = dailyNote({ name: 'The Low Hall', date: '2026-12-23', hints: g.book.daily.hints, streak: 4 });
+  assert.equal(note, 'Open World · Daily Hollow, December 23\nThe Low Hall\n💡🔥🔥 1 hint · 4 days running\nhttps://open-world.win/#daily');
+  g.enterDaily('2026-12-24');
+  assert.deepEqual(g.book.daily.hints, []);
+});
+
+test('a damaged save still opens', () => {
+  const g = new Game({ seed: 3, mods: [null, 4, [1, 2, 'x']], oldCairns: [null, { dx: 'a' }, { dx: 1, dy: 2 }], book: { daily: { hints: 'x' } } });
+  assert.equal(g.world.oldCairns.length, 1);
+  g.update(1 / 60, { mx: 1 });
 });
