@@ -5,33 +5,31 @@
 **Play it:** https://open-world.win/
 
 <p align="center">
-  <img src="docs/gameplay.gif" width="100%" alt="The Wanderer walking to a stone doorway, then solving boulder, ice, light and water chambers in Game Boy style pixel art.">
+  <img src="docs/gameplay.gif" width="100%" alt="The Wanderer walking to a stone doorway, then solving a run of different puzzle chambers in Game Boy style pixel art.">
 </p>
 
 No enemies to fight, no timers, no way to lose. Just the next hill, and the next door.
 
 ## The Hollows
 
-Stone doorways stand all over the world, millions in every seed. Each leads down to a small dungeon of two to five puzzle chambers, with a keepsake waiting at the end. Nine arts, each generated fresh and proven solvable before you ever see it:
+Stone doorways stand all over the world, millions in every seed. Each leads down to a small dungeon of two to five puzzle chambers, with a keepsake waiting at the end. There are **99 kinds of puzzle**, each generated fresh and proven solvable before you ever see it:
 
 | | |
 |---|---|
-| **Stones** | Push the boulders onto the plates |
-| **Ice** | Slide until something stops you; gather the embers; find the door |
-| **Light** | Turn mirrors to carry beams to every crystal. Marked mirrors turn together |
-| **Flame** | Each brazier also flips the ones it is joined to |
-| **Footfall** | Cross every tile exactly once |
-| **Chimes** | Listen, then play it back. Some altars want it backwards |
-| **Water** | Turn the channel stones until the water runs everywhere |
-| **Twin** | A reflection walks when you walk. Stand on both marks at once |
-| **Tides** | Pull levers to raise and lower the water |
+| **The nine old arts** | Boulders, ice, mirrors, braziers, footfalls, chimes, water channels, a mirrored twin, and rising tides |
+| **Trails** (27) | Every step counts: winds, keys, rolling cubes, floors that fall away, marbles in a tilting room, a scarf that must not cross itself, constellations to trace, walls you cannot see |
+| **Borrowed skills** (5) | Burn brambles, fill gaps with stones, leap walls, swing on a grapple, or make do with whatever is in the satchel. The chamber lends you what you need |
+| **Tablets** (27) | Logic to sit with: woven pictures, campsites, crowns, archipelagos, lamplighting, rooftops, footbridges, stained quilts, loose threads |
+| **Machines** (31) | Things to press and pull: sliding stones, dye vials, the ferry, Watchers who play a polite game of Nim, stones that lie, clockwork logic, a spill of dye |
 
-The land hints at what is below: ice under the tundra, mirrors under the desert, bells under the ruins. Further out and in later worlds the chambers grow stranger, and now and then you will find a **grand hollow** that mixes five arts in one.
+The land hints at what is below: ice under the tundra, mirrors under the desert, rafts under the shore. Further out and in later worlds the chambers grow stranger, and now and then you will find a **grand hollow** that mixes five arts in one.
 
 - **Undo, Reset and Hint** are always there and cost nothing. Hints are solved live from wherever you are, and will tell you if you have painted yourself into a corner.
 - **The Deep:** every well in every world opens on the same bottomless stair. It remembers your floor.
 - **Daily Hollow:** three chambers, the same for everyone, new each day.
-- **Field Book:** keepsakes with their own names and pixel portraits, a sigil for each art that dyes your cloak, and the names of places you have walked. It stays with you from world to world.
+- **Field Book:** keepsakes with their own names and pixel portraits, flair, and the names of places you have walked. It stays with you from world to world.
+
+- **Flair:** every kind of puzzle has its own small thing to wear: 25 cloaks, a great many hats, footprints that trail behind you, and companions that trot alongside. A duck on a string. A balanced teapot. None of it does anything. It is just nice.
 
 ## Above ground
 
@@ -45,7 +43,7 @@ The land hints at what is below: ice under the tundra, mirrors under the desert,
 | | Touch | Keyboard | Controller |
 |---|---|---|---|
 | Walk | Drag anywhere, or tap where to go | WASD / Arrows (Shift to run) | Left stick / D-Pad |
-| Act | The glowing button, or tap the thing itself | Space / Enter | A |
+| Act | The glowing button, or tap the thing itself. Tablets and machines answer a tap from anywhere | Space / Enter | A |
 | Items | Tap | Q / E | LB / RB |
 | Undo · Reset · Hint | Buttons, inside a hollow | Z · R · H | B · X · Y |
 | Map · Field Book | Map button | M · J | Y or Select, then LB / RB |

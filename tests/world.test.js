@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  World, MT, ITEM, wrapCoord, wrapDelta, worldDist,
+  World, MT, MTF, MT_FLAGS, ITEM, wrapCoord, wrapDelta, worldDist,
 } from '../js/world.js';
 import { Game } from '../js/game.js';
 
@@ -259,4 +259,54 @@ test('the world keeps simulating while jumps are chained', () => {
   const t0 = g.dayTime;
   for (let i = 0; i < 40; i++) g.update(0.05, { mx: 0, my: 0, run: false, actHeld: true });
   assert.ok(Math.abs(g.dayTime - (t0 + 2 / 480)) < 1e-6, 'day clock advances every frame');
+});
+
+// Best-first walk between two places, crossing only what the tools in hand can cross.
+function canReach(w, from, to, tools) {
+  const open = (x, y) => {
+    const m = w.mtAt(x, y);
+    return !(MT_FLAGS[m] & MTF.SOLID) || (tools >= 0 && m === MT.BRAMBLE) || (tools >= 1 && m === MT.SHALLOW);
+  };
+  const seen = new Set();
+  const buckets = [];
+  const add = (x, y) => {
+    const k = x * 65536 + y;
+    if (seen.has(k)) return;
+    seen.add(k);
+    const d = Math.round(worldDist(x, y, to.x, to.y));
+    (buckets[d] ||= []).push([x, y]);
+  };
+  add(from.x, wrapCoord(from.y + 1));
+  while (seen.size < 400000) {
+    const near = buckets.find((b) => b?.length);
+    if (!near) return false;
+    const [x, y] = near.pop();
+    if (worldDist(x, y, to.x, to.y) <= 1) return true;
+    for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) {
+      const nx = wrapCoord(x + dx);
+      const ny = wrapCoord(y + dy);
+      if (open(nx, ny)) add(nx, ny);
+      else if (tools >= 2) {
+        // The Cloak jumps two to four tiles over anything, so long as there is somewhere to land.
+        for (const far of [2, 3, 4]) {
+          const [lx, ly] = [wrapCoord(x + dx * far), wrapCoord(y + dy * far)];
+          if (open(lx, ly)) add(lx, ly);
+        }
+      }
+    }
+  }
+  return false;
+}
+
+test('nobody is ever stranded: Lantern, then Stones, then Cloak open the way to every beacon and the Heart', () => {
+  for (let seed = 1; seed <= 24; seed++) {
+    const w = new World(seed * 2503);
+    const [b0, b1, b2] = w.beacons;
+    const steps = [
+      [w.start, w.shrines[0], ITEM.LANTERN], [w.start, b0, ITEM.LANTERN],
+      [w.start, w.shrines[1], ITEM.STONES], [w.start, b1, ITEM.STONES],
+      [w.start, b2, ITEM.CLOAK], [w.start, w.heart, ITEM.CLOAK],
+    ];
+    steps.forEach(([from, to, item], i) => assert.ok(canReach(w, from, to, item), `world ${w.seed}, step ${i}`));
+  }
 });

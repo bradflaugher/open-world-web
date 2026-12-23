@@ -555,7 +555,7 @@ export class HollowRenderer {
     }
     if (wear.pal) {
       const f = this.friend;
-      const [bx, by] = [pose.x - DX[run.facing] * 0.75, pose.y - DY[run.facing] * 0.75];
+      const [bx, by] = [pose.x - (DX[run.facing] || 1) * 0.8, pose.y - DY[run.facing] * 0.2];
       const k = Math.min(1, dt * 5);
       f.left = Math.abs(bx - f.x) > 0.02 ? bx < f.x : f.left;
       f.x += (bx - f.x) * k;

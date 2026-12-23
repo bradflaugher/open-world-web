@@ -401,8 +401,10 @@ export class Renderer {
     }
     if (wear.pal) {
       const f = this.friend;
-      const dx = floatDelta(f.x, p.x - p.fx * 0.9);
-      const dy = floatDelta(f.y, p.y - p.fy * 0.9);
+      // Behind when walking across, alongside when walking up or down, so it is never hidden.
+      const across = Math.abs(p.fx) > Math.abs(p.fy);
+      const dx = floatDelta(f.x, across ? p.x - p.fx * 0.95 : p.x - 0.95);
+      const dy = floatDelta(f.y, across ? p.y - p.fy * 0.9 : p.y - p.fy * 0.2);
       const k = Math.min(1, dt * 4);
       if (Math.abs(dx) > 0.02) f.left = dx < 0;
       f.x = (f.x + dx * k + 65536) % 65536;

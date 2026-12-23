@@ -142,7 +142,7 @@ function updateHollowBar() {
   $('hollow-caption').textContent = run.solved
     ? (run.kind === 'sanctum' ? 'The way on is open' : 'The door is open')
     : reversed ? 'Listen, then play it back, last note first'
-      : run.room.data?.embers?.length ? 'Gather the embers, then slide to the door' : RULES[run.kind].caption?.(run.room, run.state) || KIND_LABEL[run.kind][1];
+      : run.kind === 'ice' && run.room.data.embers?.length ? 'Gather the embers, then slide to the door' : RULES[run.kind].caption?.(run.room, run.state) || KIND_LABEL[run.kind][1];
 }
 
 let lastHudSig = '';

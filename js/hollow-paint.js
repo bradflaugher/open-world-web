@@ -10,6 +10,8 @@ const TONES = { dark: INK, light: [250, 244, 226], gold: [255, 214, 96], dim: [1
 const DMG_TONES = { dark: DMG[3], light: DMG[0], gold: DMG[0], dim: DMG[2], bad: DMG[1] };
 const DEFAULT_HUE = { arrow: 1, tree: 3, tent: 0, water: 1, pad: 3, plank: 7, raft: 7, bramble: 3, boat: 7, sleeper: 1, bulb: 3, moon: 1, marble: 1, candle: 5, cape: 1, bell: 7, crown: 7, lamp: 7, hoop: 2, clock: 5, eye: 1, tinymoon: 1, gate: 5 };
 
+const advance = (ch) => (ch === ' ' ? 2 : FONT[ch][0].length + 1);
+
 export class Painter {
   constructor(renderer, run, dmg) {
     this.r = renderer;
@@ -135,31 +137,28 @@ export class Painter {
     this._centred(set[h % set.length], c, r, h);
   }
 
-  _text(str, x, y, tone, z) {
+  _text(str, x, y, tone, z, flat = false) {
     const ink = this._tone(tone);
     const pale = tone !== 'dark' && tone !== 'dim';
-    let w = -1;
-    for (const ch of str) w += ch === ' ' ? 2 : 4;
     const put = (dx, dy, rgb) => {
       let at = 0;
       for (const ch of str) {
         if (ch !== ' ') FONT[ch].forEach((row, py) => [...row].forEach((p, px) => p === '#' && this.r._rect(x + (at + px) * z + dx, y + py * z + dy, z, z, rgb)));
-        at += ch === ' ' ? 2 : 4;
+        at += advance(ch);
       }
     };
     // Pale lettering gets a dark edge so it reads on any floor.
-    if (pale) for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) put(dx, dy, this._tone('dark'));
+    if (pale && !flat) for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) put(dx, dy, this._tone('dark'));
     put(0, 0, ink);
-    return w * z;
   }
 
   static width(str, z) {
     let w = -1;
-    for (const ch of str) w += ch === ' ' ? 2 : 4;
+    for (const ch of str) w += advance(ch);
     return w * z;
   }
 
-  num(c, r, n, { tone = 'dark', big = false, plate = false, wide = false, dx = 0, dy = 0 } = {}) {
+  num(c, r, n, { tone = 'dark', big = false, plate = false, wide = false, flat = false, dx = 0, dy = 0 } = {}) {
     const str = String(n);
     const z = big ? 2 : 1;
     const w = Painter.width(str, z);
@@ -167,7 +166,7 @@ export class Painter {
     if (wide && w > 15) x = this._x(c) + 15 - w; // long clues grow outward over the wall
     const y = this._y(r) + 8 - Math.ceil((5 * z) / 2) + dy;
     if (plate) this.r._rect(x - 2, y - 2, w + 4, 5 * z + 4, this._tone('dark'));
-    this._text(str, x, y, plate && tone === 'dark' ? 'light' : tone, z);
+    this._text(str, x, y, plate && tone === 'dark' ? 'light' : tone, z, flat);
   }
 
   // Clues above a column, reading downward.

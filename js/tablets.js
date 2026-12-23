@@ -638,13 +638,13 @@ const RULES = {
     ok: (d, v) => v.every((x, k) => x > 0 && orth(d, k).every((i) => d.reg[i] === d.reg[k] || v[i] !== x)),
     paint(g, d, v) {
       v.forEach((x, k) => {
-        if (x) g.slab(...cr(d, k), x, { full: true });
+        if (x) g.slab(...cr(d, k), x - 1, { full: true });
       });
       paintRegions(g, d);
       range(d.joins.length).forEach((x) => {
         const k = d.reg.indexOf(x);
         if (v[k]) g.gem(...cr(d, k), v[k] - 1, { small: true });
-        if (d.fixed.includes(k)) g.icon(...cr(d, k), 'pin');
+        if (d.fixed.includes(k)) g.icon(cr(d, k)[0] + 0.3, cr(d, k)[1] - 0.22, 'pin');
       });
     },
   },

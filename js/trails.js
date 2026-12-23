@@ -236,7 +236,7 @@ const RULES = {
     },
   },
   crumble: {
-    label: 'Cobweb Floor', biome: 'A', rule: 'The floor falls away behind you. Gather every ember before the door', door: 1, tries: 6,
+    label: 'Cobweb Floor', biome: 'A', rule: 'The floor falls away behind you. Gather every ember before the door', door: 1, tries: 6, cap: 2500,
     make(rng, t) {
       const room = field(rng, t, 5, 4 + (t > 3) + (t > 7), 2 + (t > 5));
       room.data = { embers: take(room, 3 + (t > 1) + (t > 4) + (t > 7)) };
@@ -314,7 +314,7 @@ const RULES = {
       if (!k || nx < 1 || ny < 1 || nx > room.w - 2 || ny > room.h - 2) return null;
       return go(s, ny * room.w + nx);
     },
-    paint: (g, room) => room.data.n.forEach((n, i) => n > 0 && g.num(...xy(room, i), n)),
+    paint: (g, room) => room.data.n.forEach((n, i) => n > 0 && g.num(...xy(room, i), n, { big: true })),
   },
   colours: {
     label: 'Three Colours', biome: 'M', rule: 'Step circle, square, triangle, then round again', door: 1,
@@ -643,7 +643,7 @@ const RULES = {
       return sum > room.data.sum ? null : go(s, n, { n: sum });
     },
     paint(g, room, s) {
-      room.data.n.forEach((n, i) => n > 0 && !SOLID.has(room.tiles[i]) && g.num(...xy(room, i), n));
+      room.data.n.forEach((n, i) => n > 0 && !SOLID.has(room.tiles[i]) && g.num(...xy(room, i), n, { big: true }));
       g.num(...xy(room, room.entry), s.n, { tone: 'gold' });
       const [x, y] = xy(room, room.door);
       g.num(x + (x > room.w / 2 ? -1 : 1), y, room.data.sum, { tone: 'gold' });
@@ -809,7 +809,7 @@ const RULES = {
       return go(s, n, { u: 1 - s.u });
     },
     paint(g, room, s) {
-      room.data.n.forEach((n, i) => n > 0 && !SOLID.has(room.tiles[i]) && g.num(...xy(room, i), n));
+      room.data.n.forEach((n, i) => n > 0 && !SOLID.has(room.tiles[i]) && g.num(...xy(room, i), n, { big: true }));
       g.icon(...xy(room, room.entry), 'arrow', { rot: s.u ? 0 : 2, hue: 2 });
     },
   },
@@ -926,7 +926,7 @@ const SKILL_ICON = ['fire', 'cairn', 'cape', 'hook'];
 // Bands of obstacles lie across the way, and there is never quite enough of anything to be careless.
 function skillful(label, biome, rule, choose) {
   return {
-    label, biome, rule, door: 1, tries: 12, free: 1,
+    label, biome, rule, door: 1, tries: 12, free: 1, cap: 2500,
     make(rng, t) {
       const have = choose(rng, t);
       const bands = 2 + (t > 2) + (t > 6);
@@ -1107,7 +1107,7 @@ function wrap(kind, spec) {
         room.kind = kind;
         if (spec.reach && !seatFar(room, expand(room), rng, tier)) continue;
         if (done(room, room.init)) continue;
-        const { path } = solve(room, room.init, 6000);
+        const { path } = solve(room, room.init, spec.cap || 6000);
         if (!path) continue;
         const walls = (i) => i !== room.door && SOLID.has(room.tiles[i]);
         const plain = walkPath(room, room.start, (i) => i === room.door, walls);

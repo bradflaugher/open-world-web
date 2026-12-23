@@ -234,7 +234,9 @@ export class HollowRun {
     this.tapped = false;
     const toward = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0);
     const t = room.tiles[i];
-    const usable = t === T.ENTRY || (!this.solved && isFixtureTile(t));
+    // In a room that leans, the tile behind you is a direction first and the way out second.
+    const leans = t === T.ENTRY && !this.solved && RULES[room.kind].steps && RULES[room.kind].move(room, state, toward);
+    const usable = (t === T.ENTRY && !leans) || (!this.solved && isFixtureTile(t));
     if (usable || (!this.solved && room.kind === KIND.STONES && state.b.includes(i))) {
       if (Math.abs(dx) + Math.abs(dy) === 1) {
         if (usable) {

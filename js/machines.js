@@ -194,7 +194,7 @@ const RULES = {
     done: (d, s) => [0, 3, 6].every((i) => s.v[i] === s.v[i + 1] && s.v[i] === s.v[i + 2]),
     paint(g, d, s) {
       s.v.forEach((x, i) => {
-        g.slab(i % 3, Math.floor(i / 3), x + 1);
+        g.slab(i % 3, Math.floor(i / 3), x);
         g.gem(i % 3, Math.floor(i / 3), x, { small: true });
       });
       d.live.forEach((k, b) => g.icon(...cr(d, k), 'arrow', { rot: b < 3 ? 1 : 2, hue: 2 }));
@@ -222,7 +222,7 @@ const RULES = {
       s.v.forEach((x, i) => {
         const c = (i % 3) * 2;
         const r = Math.floor(i / 3) * 2;
-        g.slab(c, r, x + 1);
+        g.slab(c, r, x);
         g.gem(c, r, x, { small: true });
       });
       for (const k of d.live) g.icon(...cr(d, k), 'knob', { hue: 2 });
@@ -745,13 +745,13 @@ const RULES = {
     done: (d, s) => s.n === d.goal,
     paint(g, d, s) {
       g.slab(1, 0, 5);
-      g.num(1, 0, s.n, { big: true, tone: 'light', wide: true });
+      g.num(1, 0, s.n, { big: true, flat: true, tone: 'light', wide: true });
       g.icon(2, 0, 'arrow', { rot: 1, hue: 5 });
       g.slab(3, 0, 5);
-      g.num(3, 0, d.goal, { big: true, tone: 'gold', wide: true });
+      g.num(3, 0, d.goal, { big: true, flat: true, tone: 'gold', wide: true });
       d.ops.forEach(([op, x], i) => {
         g.slab(i * 2, 2, 1);
-        g.num(i * 2, 2, `${op}${x}`, { big: true, tone: 'light', wide: true });
+        g.num(i * 2, 2, `${op}${x}`, { big: true, flat: true, tone: 'light', wide: true });
       });
     },
   },
@@ -828,7 +828,7 @@ const RULES = {
     },
   },
   gates: {
-    label: 'Clockwork Logic', biome: 'A', rule: '& wants both lit, + wants either, ≠ wants just one. Light the bottom row as shown',
+    label: 'Clockwork Logic', biome: 'A', rule: '× wants both lit, + wants either, ≠ wants just one. Light the bottom row as shown',
     make(rng, t) {
       const n = t < 3 ? 4 : t < 7 ? 5 : 6;
       const deep = t < 5 ? 2 : 3;
@@ -866,7 +866,7 @@ const RULES = {
         if (!l) g.icon(c, 0, x ? 'lamp' : 'lampOff');
         else {
           g.slab(c, l, x ? 2 : 5);
-          g.num(c, l, '&+n'[d.ops[l - 1][i]], { big: true, tone: x ? 'dark' : 'light' });
+          g.num(c, l, 'X+n'[d.ops[l - 1][i]], { big: true, flat: true, tone: x ? 'dark' : 'light' });
         }
         if (l === d.deep) g.icon(c, l + 1, d.want[i] ? 'lamp' : 'lampOff');
       }));
