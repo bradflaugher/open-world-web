@@ -379,7 +379,7 @@ test('no chamber can hold you: the way out is always open and leaves you where y
   }
 });
 
-test('flair arrives with the keepsake, is worn at once if the peg is bare, and can be swapped', () => {
+test('flair arrives with the keepsake, is worn at once if the slot is empty, and can be swapped', () => {
   const g = new Game({ seed: 5 });
   g._startRun({
     type: 'hollow', key: 'home', seed: 1, name: 'x', kind: 'keys', rooms: [{ kind: 'keys', tier: 0, seed: 1 }, { kind: 'bridges', tier: 0, seed: 1 }, { kind: 'switches', tier: 0, seed: 1 }, { kind: SANCTUM, tier: 0, seed: 1 }],
@@ -390,11 +390,11 @@ test('flair arrives with the keepsake, is worn at once if the peg is bare, and c
   const again = new Game(JSON.parse(JSON.stringify(g.serialize())));
   assert.deepEqual(again.book.pending, ['keys'], 'and never forgotten on the way');
   while (g.hollow) playChamber(g);
-  assert.deepEqual(g.book.wear, { cloak: null, hat: 'keys', trail: 'bridges', pal: null });
+  assert.deepEqual(g.book.wear, { cloak: null, mask: 'keys', trail: 'bridges', pal: null });
   toggleFlair(g.book, 'switches');
-  assert.equal(g.book.wear.hat, 'switches');
+  assert.equal(g.book.wear.mask, 'switches');
   toggleFlair(g.book, 'switches');
-  assert.equal(g.book.wear.hat, null);
+  assert.equal(g.book.wear.mask, null);
   toggleFlair(g.book, 'ice');
   assert.equal(g.book.wear.cloak, null, 'only what has been earned');
 });

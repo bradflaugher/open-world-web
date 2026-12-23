@@ -29,7 +29,7 @@ The land hints at what is below: ice under the tundra, mirrors under the desert,
 - **Daily Hollow:** three chambers, the same for everyone, new each day.
 - **Field Book:** keepsakes with their own names and pixel portraits, flair, and the names of places you have walked. It stays with you from world to world.
 
-- **Flair:** every kind of puzzle has its own small thing to wear: 25 cloaks, a great many hats, footprints that trail behind you, and companions that trot alongside. A duck on a string. A balanced teapot. None of it does anything. It is just nice.
+- **Flair:** every kind of puzzle has its own small thing to wear: 25 cloaks to change your colours, 35 masks for a face nobody has ever seen, footprints that trail behind you, and companions that trot alongside. A kitsune. A plague doctor. A duck on a string. None of it does anything. It is just nice.
 
 ## Above ground
 

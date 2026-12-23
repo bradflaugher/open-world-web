@@ -4,7 +4,8 @@ import { CGB_BG_PAL, CGB_OBJ_PAL } from './gb-assets.js';
 import { MT } from './world.js';
 import { ART, MARKS } from './hollow-assets.js';
 import { Painter } from './hollow-paint.js';
-import { FLAIR, HATS, PALS, PRINTS, drawFlair } from './flair.js';
+import { FLAIR, PALS, PRINTS, drawFlair } from './flair.js';
+import { maskOn } from './masks.js';
 import { KIND, RULES, T, DX, DY, traceBeams, wetHubs, tideHigh, neighbor } from './rooms.js';
 
 const DMG = [[224, 248, 208], [136, 192, 112], [52, 104, 86], [8, 24, 32]];
@@ -41,12 +42,16 @@ const STONE_OBJ = 2;
 const FIRE_OBJ = 1;
 const LIGHT_OBJ = 6;
 
-// Hats rest on the brow, a touch forward when seen from the side.
-export function drawHat(put, kind, rgb, px, py, facing, look = {}) {
-  const art = HATS[FLAIR[kind].art];
-  const w = Math.max(...art.map((r) => r.length));
-  const lean = facing === 1 ? -1 : facing === 3 ? 1 : 0;
-  drawFlair(put, art, rgb, px + 8 - Math.ceil(w / 2) + lean, py + 4 - art.length, { ...look, flip: facing === 3 });
+// The four greens a mask is carved in on the old palette.
+export const DMG_MASK = [DMG[0], DMG[1], DMG[1], DMG[2]];
+
+// Wears a mask over the Wanderer at (px, py). From behind it goes on before the body,
+// so only the ears, horns and antlers show past the hood.
+export function drawMask(put, kind, rgb, px, py, facing, look, body) {
+  const { art, x, y, flip, behind } = maskOn(FLAIR[kind].art, facing);
+  if (!behind) body();
+  drawFlair(put, art, rgb, px + x, py + y, { ...look, flip });
+  if (behind) body();
 }
 
 export class HollowRenderer {
@@ -530,7 +535,7 @@ export class HollowRenderer {
     });
   }
 
-  // Everything chosen from the Field Book: footprints beneath, a friend behind, a hat on top.
+  // Everything chosen from the Field Book: footprints beneath, a friend behind, a mask in front.
   _wearing(game, run, pose, px, py, step, dt) {
     const { ox, oy } = this.layout;
     const { wear } = game.book;
@@ -563,8 +568,9 @@ export class HollowRenderer {
       const frames = PALS[FLAIR[wear.pal].art];
       drawFlair(put, frames[Math.floor(run.time * 3) % frames.length], tone(wear.pal), ox + Math.round(f.x * 16) + 4, oy + Math.round(f.y * 16) + 6, { ...look, flip: !f.left });
     }
-    this._figure(run.facing, step, 8, px, py);
-    if (wear.hat) drawHat(put, wear.hat, tone(wear.hat), px, py, run.facing, look);
+    const body = () => this._figure(run.facing, step, 8, px, py);
+    if (wear.mask) drawMask(put, wear.mask, game.palette === 'dmg' ? DMG_MASK : FLAIR[wear.mask].rgb, px, py, run.facing, look, body);
+    else body();
   }
 
   _drawBeams({ segs }, at, t, dmg) {

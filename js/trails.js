@@ -957,7 +957,8 @@ function skillful(label, biome, rule, choose) {
       const spots = shuffle(rng, floor.filter((i) => !room.keep.has(i)));
       for (const i of spots.splice(0, 1 + (t > 3) + (have.length < 2))) room.tiles[i] = T.ROCK;
       // Thorns creep off the bands too, so where a fire starts matters.
-      if (have.includes(0)) bramble.push(...spots.splice(0, 2 + (t >> 1)));
+      // Burnt ones are remembered as bits in one number, which has room for thirty.
+      if (have.includes(0)) bramble.push(...spots.splice(0, Math.min(2 + (t >> 1), 30 - bramble.length)));
       if (hooks) {
         const top = spots.filter((i) => i < w * 2);
         posts.push(...top.slice(0, 2 + (have.length < 2)));

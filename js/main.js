@@ -378,7 +378,13 @@ function showMapTab(book) {
   $('book-page').hidden = !book;
   $('tab-map').setAttribute('aria-selected', String(!book));
   $('tab-book').setAttribute('aria-selected', String(book));
-  if (book) renderBook($('book-page'), game, { onWear: () => saveGame(game) });
+  if (book) renderBook($('book-page'), game, {
+    onWear: () => {
+      saveGame(game);
+      renderer._computePalettes(game);
+    },
+    portrait: (canvas) => renderer.portrait(canvas, game),
+  });
   else renderer.renderMap(mapCanvas, game);
 }
 $('tab-map').addEventListener('click', () => showMapTab(false));

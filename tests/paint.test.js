@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { KIND, KINDS, RULES, makeRoom, isSolved } from '../js/rooms.js';
 import { Painter } from '../js/hollow-paint.js';
-import { FLAIR, HATS, PALS, PRINTS } from '../js/flair.js';
+import { FLAIR, PALS, PRINTS } from '../js/flair.js';
+import { MASKS, maskOn } from '../js/masks.js';
 
 const native = new Set(Object.values(KIND));
 
@@ -41,10 +42,26 @@ test('flair: every piece has its own name and a picture', () => {
   assert.equal(new Set(names).size, KINDS.length);
   assert.deepEqual(Object.keys(FLAIR).sort(), [...KINDS].sort());
   for (const { slot, art, rgb } of Object.values(FLAIR)) {
-    assert.equal(rgb.flat().length, 6);
-    if (slot !== 'cloak') assert.ok({ hat: HATS, pal: PALS, trail: PRINTS }[slot][art], art);
+    assert.equal(rgb.flat().length, slot === 'mask' ? 12 : 6);
+    if (slot !== 'cloak') assert.ok({ mask: MASKS, pal: PALS, trail: PRINTS }[slot][art], art);
   }
-  for (const art of [...Object.values(HATS), ...Object.values(PALS).flat(), ...Object.values(PRINTS)]) {
+  for (const art of [...Object.values(PALS).flat(), ...Object.values(PRINTS)]) {
     assert.ok(art.length <= 8 && art.every((r) => r.length <= 12 && /^[ #abo]*$/.test(r)));
   }
+});
+
+test('masks: thirty-five different faces, each worn from every side', () => {
+  const fronts = new Set();
+  for (const id of Object.keys(MASKS)) {
+    for (let facing = 0; facing < 4; facing++) {
+      const { art, x, y, behind } = maskOn(id, facing);
+      const w = art[0].length;
+      assert.ok(art.every((r) => r.length === w && /^[ #abcdo]*$/.test(r)), `${id} is cut square`);
+      assert.ok(x >= 0 && x + w <= 17 && y >= -4 && y + art.length === 9, `${id} sits on the face`);
+      assert.equal(behind, facing === 0);
+      if (facing === 2) fronts.add(art.join());
+    }
+  }
+  assert.equal(fronts.size, 35);
+  assert.equal(new Set(Object.values(FLAIR).filter((f) => f.slot === 'mask').map((f) => f.art)).size, 35);
 });

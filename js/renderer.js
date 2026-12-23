@@ -13,7 +13,7 @@ import {
   CGB_BG_PAL, CGB_OBJ_PAL,
 } from './gb-assets.js';
 import { ART, BAND_HOLLOW } from './hollow-assets.js';
-import { HollowRenderer, drawHat } from './hollow-renderer.js';
+import { DMG_MASK, HollowRenderer, drawMask } from './hollow-renderer.js';
 import { FLAIR, PALS, PRINTS, drawFlair } from './flair.js';
 import { ICONS } from './hollow-icons.js';
 
@@ -375,6 +375,31 @@ export class Renderer {
     return [plain[0], plain[1], soft(dye.rgb[0], plain[2]), soft(dye.rgb[1], plain[3])];
   }
 
+  // The Wanderer from the front, the side and behind, as dressed, for the Field Book.
+  portrait(canvas, game) {
+    const w = 72;
+    const h = 24;
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    const img = ctx.createImageData(w, h);
+    const put = (x, y, pw, ph, rgb) => {
+      if (x < 0 || y < 0 || x >= w || y >= h) return;
+      const i = (y * w + x) * 4;
+      [img.data[i], img.data[i + 1], img.data[i + 2]] = rgb;
+      img.data[i + 3] = 255;
+    };
+    const dmg = game.palette === 'dmg';
+    const { wear } = game.book;
+    const look = dmg ? { ink: [8, 24, 32], light: [224, 248, 208] } : {};
+    [[SPR.PL_DOWN0, 2, 4], [SPR.PL_SIDE0, 1, 27], [SPR.PL_UP0, 0, 52]].forEach(([spr, facing, x]) => {
+      const body = () => this._blitSpr16x16(img.data, w, h, spr, OPAL.WANDERER, x, 7, false, 0);
+      if (wear.mask) drawMask(put, wear.mask, dmg ? DMG_MASK : FLAIR[wear.mask].rgb, x, 7, facing, look, body);
+      else body();
+    });
+    ctx.putImageData(img, 0, 0);
+  }
+
   // Footprints left behind and a companion trotting after. Purely for company.
   _followers(game, dt, put, cloth, look, toFbX, toFbY) {
     const { wear } = game.book;
@@ -579,10 +604,16 @@ export class Renderer {
     };
     const look = dmgNow ? { ink: this.objPal[OPAL.PLAYER][3], light: this.objPal[OPAL.PLAYER][1] } : {};
     this._followers(game, dt, put, cloth, look, toFbX, toFbY);
-    this._blitSpr16x16(buf, vw, vh, plSpr, OPAL.WANDERER, cx - 8, cy - 10 + glideLift, plFlipX, hh);
-    if (wear.hat && !game.glide) {
-      const side = Math.abs(p.fx) > Math.abs(p.fy) * 1.15 ? (p.fx < 0 ? 3 : 1) : 2;
-      drawHat(put, wear.hat, cloth(wear.hat), cx - 8, cy - 10 + (game.sitting ? 3 : 0), game.sitting ? 2 : side, look);
+    const body = () => this._blitSpr16x16(buf, vw, vh, plSpr, OPAL.WANDERER, cx - 8, cy - 10 + glideLift, plFlipX, hh);
+    if (wear.mask) {
+      // Seated, the Wanderer looks out at the horizon with their back to us, a little lower.
+      const across = Math.abs(p.fx) > Math.abs(p.fy) * 1.15;
+      const facing = game.sitting ? 0 : across ? (p.fx < 0 ? 3 : 1) : p.fy < 0 ? 0 : 2;
+      const dy = game.sitting ? 3 : 0;
+      if (game.glide) body();
+      else drawMask(put, wear.mask, dmgNow ? DMG_MASK : cloth(wear.mask), cx - 8, cy - 10 + dy, facing, look, body);
+    } else {
+      body();
     }
 
     // 7. Fireflies (exact Game Boy firefly sprite)

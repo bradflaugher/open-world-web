@@ -3,7 +3,8 @@
 import { KINDS } from './rooms.js';
 import { KIND_LABEL, RARITY, relicGlyph } from './names.js';
 import { currentStreak, isWorn, localDate, toggleFlair } from './book.js';
-import { FLAIR, HATS, PALS, PRINTS, SLOTS, SLOT_LABEL, drawFlair } from './flair.js';
+import { maskView } from './masks.js';
+import { FLAIR, PALS, PRINTS, SLOTS, SLOT_LABEL, drawFlair } from './flair.js';
 import { createPixelIcon } from './hud-icons.js';
 
 const PAGE = 24;
@@ -42,29 +43,29 @@ function el(tag, className, text) {
 // A picture of one piece of flair, for the book and for the moment it is found.
 export function flairIcon(kind, dmg) {
   const { slot, art, rgb } = FLAIR[kind];
-  const ink = dmg ? [[136, 192, 112], [52, 104, 86]] : rgb;
+  const ink = dmg ? (slot === 'mask' ? [[224, 248, 208], [136, 192, 112], [136, 192, 112], [52, 104, 86]] : [[136, 192, 112], [52, 104, 86]]) : rgb;
   if (slot === 'cloak') {
     const icon = createPixelIcon('cloakDye', 24);
     icon.style.setProperty('--dye', `rgb(${ink[0]})`);
     icon.style.setProperty('--dye-dk', `rgb(${ink[1]})`);
     return icon;
   }
-  const rows = slot === 'hat' ? HATS[art] : slot === 'pal' ? PALS[art][0] : PRINTS[art];
+  const rows = slot === 'mask' ? maskView(art) : slot === 'pal' ? PALS[art][0] : PRINTS[art];
   const w = Math.max(...rows.map((r) => r.length));
   const canvas = el('canvas', 'flair-art');
-  canvas.width = 12;
-  canvas.height = 12;
+  canvas.width = 14;
+  canvas.height = 14;
   canvas.setAttribute('aria-hidden', 'true');
   const ctx = canvas.getContext('2d');
   const put = (x, y, pw, ph, c) => {
     ctx.fillStyle = `rgb(${c})`;
     ctx.fillRect(x, y, pw, ph);
   };
-  drawFlair(put, rows, ink, (12 - w) >> 1, (12 - rows.length) >> 1, dmg ? { ink: [8, 24, 32], light: [224, 248, 208] } : {});
+  drawFlair(put, rows, ink, (14 - w) >> 1, (14 - rows.length) >> 1, dmg ? { ink: [8, 24, 32], light: [224, 248, 208] } : {});
   return canvas;
 }
 
-export function renderBook(root, game, { onWear }) {
+export function renderBook(root, game, { onWear, portrait }) {
   const { book } = game;
   const dmg = game.palette === 'dmg';
   const focused = document.activeElement?.dataset?.sigil || document.activeElement?.dataset?.page;
@@ -89,6 +90,13 @@ export function renderBook(root, game, { onWear }) {
   root.append(el('p', 'book-note', have.length
     ? 'Tap a piece to wear it. None of it does anything. It is just nice.'
     : 'Every kind of puzzle has its own small thing to wear. Finish a hollow to keep what you solved in it.'));
+  if (have.length) {
+    const mirror = el('canvas', 'looking-glass');
+    mirror.setAttribute('role', 'img');
+    mirror.setAttribute('aria-label', `The Wanderer in ${SLOTS.filter((s) => book.wear[s]).map((s) => FLAIR[book.wear[s]].name).join(', ') || 'a plain cloak'}`);
+    portrait(mirror);
+    root.append(mirror);
+  }
   for (const slot of SLOTS) {
     const kinds = KINDS.filter((k) => FLAIR[k].slot === slot);
     const got = kinds.filter((k) => book.sigils[k] > 0);
@@ -107,7 +115,7 @@ export function renderBook(root, game, { onWear }) {
       btn.addEventListener('click', () => {
         toggleFlair(book, kind);
         onWear();
-        renderBook(root, game, { onWear });
+        renderBook(root, game, { onWear, portrait });
       });
       grid.append(btn);
     }
@@ -141,7 +149,7 @@ export function renderBook(root, game, { onWear }) {
       b.disabled = page + step < 0 || page + step >= pages;
       b.addEventListener('click', () => {
         page += step;
-        renderBook(root, game, { onWear });
+        renderBook(root, game, { onWear, portrait });
       });
       nav.append(b);
       if (step < 0) nav.append(el('span', '', `${page + 1} / ${pages}`));
