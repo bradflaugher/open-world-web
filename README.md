@@ -26,7 +26,7 @@ The land hints at what is below: ice under the tundra, mirrors under the desert,
 
 - **Undo, Reset and Hint** are always there and cost nothing. Hints are solved live from wherever you are, and will tell you if you have painted yourself into a corner.
 - **The Deep:** every well in every world opens on the same bottomless stair. It remembers your floor.
-- **Daily Hollow:** three chambers, the same for everyone, new each day. Finish it to share a spoiler-free note; `open-world.win/#daily` opens straight into it.
+- **Daily Hollow:** three chambers, the same for everyone, new each day. The first is always an easy one. Finish it to share a spoiler-free note; `open-world.win/#daily` opens straight into it.
 - **Field Book:** keepsakes with their own names and pixel portraits, flair, and the names of places you have walked. It stays with you from world to world.
 
 - **Flair:** every kind of puzzle has its own small thing to wear: 25 cloaks to change your colours, 35 masks for a face nobody has ever seen, footprints that trail behind you, and companions that trot alongside. A kitsune. A plague doctor. A duck on a string. None of it does anything. It is just nice.
