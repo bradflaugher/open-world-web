@@ -57,13 +57,18 @@ export function drawMask(put, kind, rgb, px, py, facing, look, body) {
 export class HollowRenderer {
   constructor(base) {
     this.base = base; // the overworld Renderer: shares its canvas, sprites and blitters
-    this.fb = document.createElement('canvas');
-    this.fbCtx = this.fb.getContext('2d');
+    this.renew();
     this.layout = null;
     this.aim = null; // { cell, touch }: the tile under a finger that has not lifted yet
     this.particles = [];
     this.bg = null;
     this.obj = null;
+  }
+
+  renew() {
+    this.fb = document.createElement('canvas');
+    this.fbCtx = this.fb.getContext('2d');
+    this.img = null; // made to measure on the next frame
   }
 
   // Largest crisp scale at which the whole chamber fits between the caption and the controls.

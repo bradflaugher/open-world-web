@@ -4,6 +4,7 @@ import { KIND, KINDS, RULES, makeRoom, isSolved } from '../js/rooms.js';
 import { Painter } from '../js/hollow-paint.js';
 import { FLAIR, PALS, PRINTS } from '../js/flair.js';
 import { MASKS, maskOn } from '../js/masks.js';
+import { isBlankPixels } from '../js/screen.js';
 
 const native = new Set(Object.values(KIND));
 
@@ -64,4 +65,12 @@ test('masks: thirty-five different faces, each worn from every side', () => {
   }
   assert.equal(fronts.size, 35);
   assert.equal(new Set(Object.values(FLAIR).filter((f) => f.slot === 'mask').map((f) => f.art)).size, 35);
+});
+
+test('a lost picture is told apart from a dark one', () => {
+  const fill = (...c) => Array.from({ length: 64 }, () => c).flat();
+  assert.ok(isBlankPixels(fill(0, 0, 0, 0)));
+  assert.ok(isBlankPixels(fill(0, 0, 0, 255)));
+  assert.ok(!isBlankPixels(fill(10, 13, 21, 255)), 'the darkest moment of a fade');
+  assert.ok(!isBlankPixels(fill(8, 24, 32, 255)), 'the darkest Game Boy green');
 });
