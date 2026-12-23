@@ -340,3 +340,19 @@ test('a level of the tap interface: tapping a boulder beside you pushes it', () 
   }
   assert.equal(run.solved, true);
 });
+
+test('Reset is offered for changes that leave no undo step, such as a half-played tune', () => {
+  const g = new Game({ seed: 5 });
+  g._startRun({
+    type: 'hollow', key: 'x', seed: 1, name: 'x', kind: KIND.CHIMES, rooms: [{ kind: KIND.CHIMES, tier: 2, seed: 3 }],
+  }, {});
+  settle(g, 0.8);
+  const run = g.hollow;
+  assert.equal(run.canReset, false);
+  run._use(RULES[KIND.CHIMES].hint(run.room, run.state).act);
+  assert.equal(run.canUndo, false);
+  assert.equal(run.canReset, true);
+  assert.equal(run.reset(), true);
+  assert.equal(run.state.k, 0);
+  assert.equal(run.canReset, false);
+});

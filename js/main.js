@@ -115,7 +115,7 @@ for (const tool of PUZZLE_TOOLS) {
 let lastHollowSig = '';
 function updateHollowBar() {
   const run = game.hollow;
-  const sig = run ? `${run.spec.key}|${run.index}|${run.solved}|${run.canUndo}|${run.kind}` : '';
+  const sig = run ? `${run.spec.key}|${run.index}|${run.solved}|${run.canUndo}|${run.canReset}|${run.kind}` : '';
   if (sig === lastHollowSig) return;
   lastHollowSig = sig;
   const inside = Boolean(run) && started;
@@ -125,7 +125,7 @@ function updateHollowBar() {
   $('item-bar').hidden = Boolean(run);
   if (!run) return;
   $('btn-undo').disabled = !run.canUndo;
-  $('btn-reset').disabled = run.solved || !run.canUndo;
+  $('btn-reset').disabled = !run.canReset;
   $('btn-hint').disabled = run.solved;
   $('hollow-name').textContent = run.type === 'deep' ? `The Deep · Floor ${run.floor}` : run.spec.name;
   const pips = $('hollow-pips');
@@ -904,7 +904,7 @@ function handleHollowEvent(ev) {
       saveGame(game);
       break;
     case 'hollow-relic':
-      relicPending = { data: ev, wait: 0.75 };
+      relicPending = { data: ev, wait: 0.75, run };
       saveGame(game);
       break;
     case 'hollow-exit':
@@ -949,6 +949,8 @@ function frame(now) {
     if (game.hollow && pendingTap >= 0 && !input.mx && !input.my) game.hollow.press(pendingTap);
     pendingTap = -1;
     game.update(dt, input);
+    // A keepsake belongs to the run that earned it. It is already in the book if that run has gone.
+    if (relicPending && relicPending.run !== game.hollow) relicPending = null;
     if (relicPending && (relicPending.wait -= dt) <= 0) {
       showRelic(relicPending.data);
       relicPending = null;

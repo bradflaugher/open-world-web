@@ -334,10 +334,20 @@ export class HollowRun {
     return true;
   }
 
+  // Whether anything has changed since the chamber was entered. Some changes (a half-played tune)
+  // leave no undo step behind, so this is asked separately from canUndo.
+  get canReset() {
+    if (this.solved || this.busy) return false;
+    if (this._resetFor !== this.state) {
+      this._resetFor = this.state;
+      this._changed = JSON.stringify(this.state) !== JSON.stringify(this.room.init);
+    }
+    return this._changed;
+  }
+
   // Starting over can itself be undone, so it is always safe to press.
   reset() {
-    if (this.solved || this.busy) return false;
-    if (JSON.stringify(this.state) === JSON.stringify(this.room.init)) return false;
+    if (!this.canReset) return false;
     this._remember();
     this._stopMotion();
     this.state = cloneState(this.room.init);
